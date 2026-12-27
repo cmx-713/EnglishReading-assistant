@@ -1,0 +1,692 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BarChart3,
+  BookMarked,
+  BookOpen,
+  BookOpenText,
+  ImagePlus,
+  Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  SlidersHorizontal,
+  SplitSquareHorizontal,
+} from 'lucide-react';
+import {
+  ChatMessage,
+  LearningRecords,
+  ModelConfig,
+  ParagraphSentence,
+  PassageAnalysis,
+  SavedVocabEntry,
+  SentenceAnalysis,
+} from './types';
+import { PRESET_ANALYSES, SAMPLE_PASSAGE } from './data/presets';
+import {
+  analyzeSentence,
+  extractTextFromImage,
+  PROVIDER_PRESETS,
+  triageParagraph,
+} from './services/analyzer';
+import { SyntaxTreePanel } from './components/SyntaxTreePanel';
+import { ViewMode } from './components/InteractiveSentenceBar';
+import { RightPanel } from './components/RightPanel';
+import { TutorDrawer } from './components/TutorDrawer';
+import { SettingsModal } from './components/Modals';
+import { PassageReader } from './components/PassageReader';
+import { VocabBookPage } from './components/VocabBookDrawer';
+import { LearningRecordsPage } from './components/LearningRecordsPage';
+
+const STORAGE_CONFIG_KEY = 'clausemind_model_config_v1';
+const STORAGE_VOCAB_KEY = 'clausemind_vocab_book_v1';
+const STORAGE_RECORDS_KEY = 'clausemind_learning_records_v1';
+
+const DEFAULT_CONFIG: ModelConfig = {
+  provider: PROVIDER_PRESETS[0].id,
+  baseUrl: PROVIDER_PRESETS[0].baseUrl,
+  apiKey: '',
+  model: PROVIDER_PRESETS[0].model,
+  visionModel: PROVIDER_PRESETS[0].visionModel,
+  depth: 'standard',
+};
+
+const EMPTY_RECORDS: LearningRecords = {
+  sentences: [],
+  imitations: [],
+  quizzes: [],
+};
+
+type AppMode = 'sentence' | 'passage' | 'vocab' | 'records';
+
+export function App() {
+  const [appMode, setAppMode] = useState<AppMode>('sentence');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  const [config, setConfig] = useState<ModelConfig>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_CONFIG_KEY);
+      return saved ? { ...DEFAULT_CONFIG, ...JSON.parse(saved) } : DEFAULT_CONFIG;
+    } catch {
+      return DEFAULT_CONFIG;
+    }
+  });
+
+  const [vocabBook, setVocabBook] = useState<SavedVocabEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_VOCAB_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [records, setRecords] = useState<LearningRecords>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_RECORDS_KEY);
+      return saved ? { ...EMPTY_RECORDS, ...JSON.parse(saved) } : EMPTY_RECORDS;
+    } catch {
+      return EMPTY_RECORDS;
+    }
+  });
+
+  // Single-sentence state
+  const [demoIndex, setDemoIndex] = useState(0);
+  const [input, setInput] = useState<string>(PRESET_ANALYSES[0].sentence);
+  const [analysis, setAnalysis] = useState<SentenceAnalysis>(PRESET_ANALYSES[0]);
+  const [viewMode, setViewMode] = useState<ViewMode>('modifiers');
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [paragraphSentences, setParagraphSentences] = useState<ParagraphSentence[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+
+  // Passage reader state
+  const [passage, setPassage] = useState<PassageAnalysis>(SAMPLE_PASSAGE);
+
+  // Loading & UI drawers/modals
+  const [loading, setLoading] = useState(false);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tutorOpen, setTutorOpen] = useState(false);
+  const [returnTarget, setReturnTarget] = useState<{
+    mode: AppMode;
+    label: string;
+  } | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_CONFIG_KEY, JSON.stringify(config));
+  }, [config]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_VOCAB_KEY, JSON.stringify(vocabBook));
+  }, [vocabBook]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(records));
+  }, [records]);
+
+  const nowStr = () =>
+    new Date().toLocaleString('zh-CN', {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+  const recordSentenceAnalysis = (res: SentenceAnalysis) => {
+    setRecords((prev) => {
+      const filtered = prev.sentences.filter(
+        (s) => s.sentence.trim().toLowerCase() !== res.sentence.trim().toLowerCase()
+      );
+      return {
+        ...prev,
+        sentences: [
+          {
+            id: `sr-${Date.now()}`,
+            sentence: res.sentence,
+            translation: res.translation.smooth,
+            difficulty: res.difficulty,
+            analyzedAt: nowStr(),
+            analysis: res,
+          },
+          ...filtered,
+        ].slice(0, 100),
+      };
+    });
+  };
+
+  const recordImitation = (item: {
+    sourceSentence: string;
+    pattern: string;
+    studentSentence: string;
+    polishedVersion: string;
+    score: number;
+  }) => {
+    setRecords((prev) => ({
+      ...prev,
+      imitations: [
+        {
+          id: `im-${Date.now()}`,
+          ...item,
+          createdAt: nowStr(),
+        },
+        ...prev.imitations,
+      ].slice(0, 100),
+    }));
+  };
+
+  const recordQuiz = (item: {
+    passageTitle: string;
+    quizType: '阅读理解' | '语境词测';
+    correctCount: number;
+    totalCount: number;
+  }) => {
+    setRecords((prev) => ({
+      ...prev,
+      quizzes: [
+        {
+          id: `qz-${Date.now()}`,
+          ...item,
+          createdAt: nowStr(),
+        },
+        ...prev.quizzes,
+      ].slice(0, 100),
+    }));
+  };
+
+  const handleAddVocab = (entry: Omit<SavedVocabEntry, 'id' | 'addedAt'>) => {
+    setVocabBook((prev) => {
+      if (prev.some((v) => v.word.toLowerCase() === entry.word.toLowerCase())) {
+        return prev;
+      }
+      return [
+        {
+          ...entry,
+          id: `v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          mastered: false,
+          addedAt: new Date().toLocaleDateString('zh-CN'),
+        },
+        ...prev,
+      ];
+    });
+  };
+
+  const handleToggleMastered = (id: string) => {
+    setVocabBook((prev) =>
+      prev.map((v) => (v.id === id ? { ...v, mastered: !v.mastered } : v))
+    );
+  };
+
+  const handleDeleteVocab = (id: string) => {
+    setVocabBook((prev) => prev.filter((v) => v.id !== id));
+  };
+
+  const runAnalysisForSingle = async (targetSentence: string) => {
+    setLoading(true);
+    setErrorMsg(null);
+    setMessages([]);
+    try {
+      const result = await analyzeSentence(targetSentence, config);
+      setAnalysis(result);
+      setViewMode('modifiers');
+      recordSentenceAnalysis(result);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '解析失败，请重试');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAnalyzeClick = async () => {
+    const trimmed = input.trim();
+    if (!trimmed) return;
+
+    const roughCount = trimmed
+      .split(/(?<=[.!?])\s+(?=[A-Z"“'])/)
+      .filter((s) => s.trim().length > 8).length;
+
+    if (roughCount >= 2) {
+      setLoading(true);
+      setErrorMsg(null);
+      try {
+        const list = await triageParagraph(trimmed, config);
+        setParagraphSentences(list);
+        const topRecommended = list.find((s) => s.recommended) || list[0];
+        if (topRecommended) {
+          await runAnalysisForSingle(topRecommended.text);
+        }
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : '段落分句失败');
+        setLoading(false);
+      }
+      return;
+    }
+
+    setParagraphSentences([]);
+    await runAnalysisForSingle(trimmed);
+  };
+
+  const handleSwitchDemo = () => {
+    const nextIdx = (demoIndex + 1) % PRESET_ANALYSES.length;
+    const next = PRESET_ANALYSES[nextIdx];
+    setDemoIndex(nextIdx);
+    setInput(next.sentence);
+    setAnalysis(next);
+    setParagraphSentences([]);
+    setMessages([]);
+    setErrorMsg(null);
+  };
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+
+    setOcrLoading(true);
+    setErrorMsg(null);
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('读取图片失败'));
+        reader.readAsDataURL(file);
+      });
+      const extracted = await extractTextFromImage(base64, config);
+      setInput(extracted);
+      await runAnalysisForSingle(extracted);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '图片识图失败');
+    } finally {
+      setOcrLoading(false);
+    }
+  };
+
+  const handleJumpToSingleMode = (
+    sentence: string,
+    preloaded?: SentenceAnalysis,
+    from?: { mode: AppMode; label: string }
+  ) => {
+    setInput(sentence);
+    setParagraphSentences([]);
+    setReturnTarget(from || null);
+    setAppMode('sentence');
+    if (preloaded) {
+      setAnalysis(preloaded);
+      setViewMode('modifiers');
+    } else {
+      runAnalysisForSingle(sentence);
+    }
+  };
+
+  const navItems: {
+    id: AppMode;
+    label: string;
+    icon: React.FC<{ className?: string }>;
+    badge?: number;
+  }[] = [
+    { id: 'sentence', label: '单句精析', icon: SplitSquareHorizontal },
+    { id: 'passage', label: '篇章伴读', icon: BookOpenText },
+    { id: 'vocab', label: '生词本', icon: BookMarked, badge: vocabBook.length },
+    { id: 'records', label: '学习记录', icon: BarChart3 },
+  ];
+
+  return (
+    <div className="flex min-h-screen bg-[#FAF9F6] text-[#1A1C1A]">
+      {/* Left Tonal Paper Sidebar (200px, Matching Stitch clause_1~clause_6) */}
+      <aside
+        className={`sticky top-0 hidden h-screen shrink-0 flex-col border-r border-[#E3E2E0] bg-[#F4F3F1] transition-all duration-200 md:flex ${
+          sidebarCollapsed ? 'w-[64px]' : 'w-[200px]'
+        }`}
+      >
+        {/* Brand Row */}
+        <div
+          className={`flex items-center px-4 py-5 ${
+            sidebarCollapsed ? 'justify-center' : 'justify-between'
+          }`}
+        >
+          {!sidebarCollapsed && (
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#872016] text-white">
+                <BookOpen className="h-3.5 w-3.5" />
+              </div>
+              <span className="text-[15px] font-semibold tracking-tight text-[#1A1C1A]">
+                英语精读助手
+              </span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((v) => !v)}
+            className="rounded-md p-1.5 text-[#8B716D] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A]"
+            title={sidebarCollapsed ? '展开导航栏' : '收起导航栏'}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-4 w-4" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" />
+            )}
+          </button>
+        </div>
+
+        {/* Navigation Links */}
+        <nav className="flex-1 space-y-1 px-3 py-2">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = appMode === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setAppMode(item.id)}
+                className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-[13.5px] transition ${
+                  active
+                    ? 'border border-[#E3E2E0] bg-white font-semibold text-[#1A1C1A] shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
+                    : 'border border-transparent text-[#58413E] hover:bg-[#EFEEEB] hover:text-[#1A1C1A]'
+                } ${sidebarCollapsed ? 'justify-center px-0' : ''}`}
+                title={item.label}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${
+                      active ? 'text-[#872016]' : 'text-[#8B716D]'
+                    }`}
+                  />
+                  {!sidebarCollapsed && <span>{item.label}</span>}
+                </div>
+                {!sidebarCollapsed && item.badge !== undefined && item.badge > 0 && (
+                  <span className="font-mono-num text-[11px] text-[#8B716D]">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Bottom Model Config */}
+        <div className="border-t border-[#E3E2E0] p-3">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#58413E] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A] ${
+              sidebarCollapsed ? 'justify-center px-0' : ''
+            }`}
+            title="模型与解析配置"
+          >
+            <SlidersHorizontal
+              className={`h-3.5 w-3.5 shrink-0 ${
+                config.apiKey.trim() ? 'text-[#436654]' : 'text-[#8B716D]'
+              }`}
+            />
+            {!sidebarCollapsed && (
+              <span className="truncate">
+                {config.apiKey.trim() ? `${config.model} · 已连` : '离线演示 · 模型'}
+              </span>
+            )}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col pb-16">
+        {/* Mobile Header */}
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#E3E2E0] bg-[#FAF9F6]/95 px-4 py-3 backdrop-blur-md md:hidden">
+          <div className="flex items-center gap-2">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#872016] text-white">
+              <BookOpen className="h-3.5 w-3.5" />
+            </div>
+            <span className="text-[15px] font-semibold text-[#1A1C1A]">英语精读助手</span>
+          </div>
+          <div className="flex items-center gap-1">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setAppMode(item.id)}
+                className={`rounded-md px-2 py-1 text-xs font-medium ${
+                  appMode === item.id
+                    ? 'bg-white text-[#872016] ring-1 ring-[#E3E2E0]'
+                    : 'text-[#58413E]'
+                }`}
+              >
+                {item.label.slice(0, 2)}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="rounded-md p-1.5 text-[#58413E]"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-[1140px] px-5 pt-7 sm:px-8">
+          {appMode === 'sentence' ? (
+            <>
+              {/* Input Section (Matching clause_1) */}
+              <section className="mb-8">
+                <div className="mb-2.5 flex items-center justify-between">
+                  <label className="text-[14px] font-semibold text-[#1A1C1A]">
+                    输入英语长难句
+                  </label>
+                  <div className="flex items-center gap-4 text-xs text-[#58413E]">
+                    <button
+                      type="button"
+                      onClick={handleSwitchDemo}
+                      className="inline-flex items-center gap-1 transition hover:text-[#872016]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      换一句示例
+                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={ocrLoading}
+                      className="inline-flex items-center gap-1 transition hover:text-[#872016] disabled:opacity-50"
+                    >
+                      {ocrLoading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#872016]" />
+                      ) : (
+                        <ImagePlus className="h-3.5 w-3.5" />
+                      )}
+                      {ocrLoading ? '识图中...' : '上传图片'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[#E3E2E0] bg-white px-5 py-4 focus-within:border-[#872016]/60">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <textarea
+                      value={input}
+                      onChange={(e) => setInput(e.target.value.slice(0, 6000))}
+                      rows={2}
+                      placeholder="粘贴一句英语长难句，或点击右上角上传图片..."
+                      className="font-english flex-1 resize-none bg-transparent text-[17px] leading-[1.7] text-[#1A1C1A] outline-none placeholder:text-[#8B716D]/60"
+                    />
+                    <div className="flex shrink-0 items-center justify-end gap-3.5">
+                      <span className="font-mono-num text-xs text-[#8B716D]">
+                        {input.length} / 6000
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleAnalyzeClick}
+                        disabled={loading || !input.trim()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#6E1810] disabled:opacity-50"
+                      >
+                        {loading ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            解析中
+                          </>
+                        ) : (
+                          <>
+                            开始解析
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {errorMsg && (
+                  <div className="mt-3 rounded-lg bg-[#FCDBD6]/50 px-3.5 py-2 text-xs text-[#872016]">
+                    {errorMsg}
+                  </div>
+                )}
+
+                {paragraphSentences.length > 1 && (
+                  <div className="mt-3 space-y-1.5 rounded-xl border border-[#E3E2E0] bg-white p-3.5">
+                    <div className="text-xs text-[#8B716D]">
+                      检测到多句输入（{paragraphSentences.length} 句），点击任意一句切换解析：
+                    </div>
+                    {paragraphSentences.map((s) => {
+                      const active = s.text.trim() === analysis.sentence.trim();
+                      return (
+                        <button
+                          key={s.index}
+                          type="button"
+                          onClick={() => runAnalysisForSingle(s.text)}
+                          className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs transition ${
+                            active
+                              ? 'bg-[#F4F3F1] font-medium text-[#1A1C1A]'
+                              : 'text-[#58413E] hover:bg-[#FAF9F6]'
+                          }`}
+                        >
+                          <span className="font-english line-clamp-1 flex-1">{s.text}</span>
+                          {s.recommended && (
+                            <span className="shrink-0 text-[11px] font-medium text-[#872016]">
+                              长难句
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Editorial Two-Column Workspace */}
+              <div
+                className={`grid grid-cols-1 items-start gap-7 transition-opacity duration-200 lg:grid-cols-[minmax(0,1.45fr)_340px] ${
+                  loading ? 'pointer-events-none opacity-55' : 'opacity-100'
+                }`}
+              >
+                <SyntaxTreePanel
+                  analysis={analysis}
+                  viewMode={viewMode}
+                  onChangeViewMode={setViewMode}
+                  hoveredNodeId={hoveredNodeId}
+                  onHoverNode={setHoveredNodeId}
+                />
+
+                <RightPanel
+                  analysis={analysis}
+                  config={config}
+                  vocabBook={vocabBook}
+                  onAddVocab={handleAddVocab}
+                  onOpenTutor={() => setTutorOpen(true)}
+                  onRecordImitation={recordImitation}
+                />
+              </div>
+            </>
+          ) : appMode === 'passage' ? (
+            <PassageReader
+              passage={passage}
+              onChangePassage={setPassage}
+              config={config}
+              vocabBook={vocabBook}
+              onAddVocab={handleAddVocab}
+              onJumpToSingleMode={(sent, preloaded) =>
+                handleJumpToSingleMode(sent, preloaded, {
+                  mode: 'passage',
+                  label: `篇章伴读《${passage.title}》`,
+                })
+              }
+              onOpenTutor={() => setTutorOpen(true)}
+              onRecordSentence={recordSentenceAnalysis}
+              onRecordQuiz={recordQuiz}
+            />
+          ) : appMode === 'vocab' ? (
+            <VocabBookPage
+              items={vocabBook}
+              onToggleMastered={handleToggleMastered}
+              onDelete={handleDeleteVocab}
+              onJumpToSentence={(sent) =>
+                handleJumpToSingleMode(sent, undefined, {
+                  mode: 'vocab',
+                  label: '生词本',
+                })
+              }
+              onOpenTutor={() => setTutorOpen(true)}
+            />
+          ) : (
+            <LearningRecordsPage
+              records={records}
+              vocabBook={vocabBook}
+              onJumpToSentence={(sent, preloaded) =>
+                handleJumpToSingleMode(sent, preloaded, {
+                  mode: 'records',
+                  label: '学习记录',
+                })
+              }
+              onImportBackup={(data) => {
+                if (data.records) setRecords({ ...EMPTY_RECORDS, ...data.records });
+                if (data.vocabBook) setVocabBook(data.vocabBook);
+              }}
+              onClearRecords={() => setRecords(EMPTY_RECORDS)}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Floating Return Pill (Always Visible While Scrolling in Single-Sentence Mode) */}
+      {appMode === 'sentence' && returnTarget && (
+        <button
+          type="button"
+          onClick={() => {
+            setAppMode(returnTarget.mode);
+            setReturnTarget(null);
+          }}
+          className="fixed right-6 bottom-6 z-40 inline-flex items-center gap-2 rounded-full border border-[#872016]/30 bg-white px-4 py-2.5 text-xs font-semibold text-[#872016] shadow-[0_4px_16px_rgba(26,28,26,0.10)] transition hover:bg-[#872016] hover:text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          返回{returnTarget.label}
+        </button>
+      )}
+
+      {/* Slide-out Editorial Tutor Rail (Matching clause_4) */}
+      <TutorDrawer
+        open={tutorOpen}
+        onClose={() => setTutorOpen(false)}
+        analysis={analysis}
+        config={config}
+        messages={messages}
+        onAddMessage={(msg) => setMessages((prev) => [...prev, msg])}
+        onClearMessages={() => setMessages([])}
+      />
+
+      {/* Editorial Model Settings Modal (Matching clause_5) */}
+      <SettingsModal
+        open={settingsOpen}
+        config={config}
+        onClose={() => setSettingsOpen(false)}
+        onSave={setConfig}
+      />
+    </div>
+  );
+}
+
+export default App;
