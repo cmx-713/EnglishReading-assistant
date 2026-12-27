@@ -12,6 +12,7 @@ import {
   Copy,
   FileUp,
   HelpCircle,
+  ImagePlus,
   Loader2,
   MapPin,
   MessageSquareText,
@@ -44,6 +45,7 @@ import { parseArticleFile } from '../utils/fileImporter';
 import {
   analyzePassage,
   analyzeSentenceQuick,
+  extractTextFromImage,
   generatePassageCloze,
   generatePassageQuiz,
   lookupWordDetail,
@@ -105,8 +107,10 @@ export const PassageReader: React.FC<Props> = ({
   const [pasteTitle, setPasteTitle] = useState('');
   const [pasteText, setPasteText] = useState('');
   const [importing, setImporting] = useState(false);
+  const [ocrImporting, setOcrImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   // Right panel state
   const [activeWord, setActiveWord] = useState<ActiveWordState | null>(null);
@@ -305,10 +309,72 @@ export const PassageReader: React.FC<Props> = ({
     handleSelectSentence(complexSentences[nextIdx]);
   };
 
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error(`读取图片 ${file.name} 失败`));
+      reader.readAsDataURL(file);
+    });
+
+  const handleImageImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    e.target.value = '';
+
+    setOcrImporting(true);
+    setImportError(null);
+    try {
+      const extractedParts: string[] = [];
+      for (const file of files) {
+        const base64 = await readFileAsDataUrl(file);
+        const text = await extractTextFromImage(base64, config, 'passage');
+        if (text) extractedParts.push(text);
+      }
+      const combined = extractedParts.join('\n\n').trim();
+      if (!combined) {
+        throw new Error('未能从图片中识别到有效英文正文，请换一张清晰照片重试。');
+      }
+      const title =
+        files.length === 1
+          ? files[0].name.replace(/\.[^.]+$/, '') || '图片导入篇章'
+          : `图片导入篇章（共 ${files.length} 页）`;
+      const analyzed = await analyzePassage(title, combined, config);
+      onChangePassage(analyzed);
+      resetPassageTransientState();
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : '图片识别失败');
+    } finally {
+      setOcrImporting(false);
+    }
+  };
+
   const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
+
+    if (file.type.startsWith('image/')) {
+      setOcrImporting(true);
+      setImportError(null);
+      try {
+        const base64 = await readFileAsDataUrl(file);
+        const text = await extractTextFromImage(base64, config, 'passage');
+        const analyzed = await analyzePassage(
+          file.name.replace(/\.[^.]+$/, '') || '图片导入篇章',
+          text,
+          config
+        );
+        onChangePassage(analyzed);
+        resetPassageTransientState();
+      } catch (err) {
+        setImportError(err instanceof Error ? err.message : '图片识别失败');
+      } finally {
+        setOcrImporting(false);
+      }
+      return;
+    }
+
     setImporting(true);
     setImportError(null);
     try {
@@ -472,18 +538,26 @@ export const PassageReader: React.FC<Props> = ({
     <div className="space-y-5">
       {/* Editorial Top Toolbar (No Heavy Box Wrapper, Matching clause_2) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E2E0] pb-4">
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             ref={fileInputRef}
             type="file"
-            accept=".txt,.md,.markdown,.docx,.pdf"
+            accept=".txt,.md,.markdown,.docx,.pdf,image/*"
             onChange={handleFileImport}
+            className="hidden"
+          />
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={handleImageImport}
             className="hidden"
           />
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={importing}
+            disabled={importing || ocrImporting}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#6E1810] disabled:opacity-50"
           >
             {importing ? (
@@ -495,14 +569,28 @@ export const PassageReader: React.FC<Props> = ({
           </button>
           <button
             type="button"
+            onClick={() => imageInputRef.current?.click()}
+            disabled={importing || ocrImporting}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-white px-3 py-2 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#F4F3F1] disabled:opacity-50"
+            title="支持上传单张或多张文章/试卷照片自动识图"
+          >
+            {ocrImporting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#872016]" />
+            ) : (
+              <ImagePlus className="h-3.5 w-3.5 text-[#58413E]" />
+            )}
+            {ocrImporting ? '识图中...' : '导入图片'}
+          </button>
+          <button
+            type="button"
             onClick={() => setPasteOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-white px-3.5 py-2 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#F4F3F1]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-white px-3 py-2 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#F4F3F1]"
           >
             <ClipboardPaste className="h-3.5 w-3.5 text-[#58413E]" />
             粘贴文本
           </button>
-          <span className="font-mono-num hidden text-[11px] text-[#8B716D] xl:inline">
-            .txt · .md · .docx · .pdf
+          <span className="font-mono-num hidden text-[11px] text-[#8B716D] 2xl:inline">
+            .txt · .md · .docx · .pdf · 图片
           </span>
         </div>
 

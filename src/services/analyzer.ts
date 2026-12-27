@@ -17,6 +17,7 @@ import {
   FAST_PASSAGE_CLAUSE_PROMPT,
   MAIN_ANALYSIS_SYSTEM_PROMPT,
   PARAGRAPH_TRIAGE_SYSTEM_PROMPT,
+  PASSAGE_VISION_OCR_PROMPT,
   VISION_OCR_PROMPT,
 } from '../prompts/systemPrompts';
 import { PRESET_ANALYSES, SAMPLE_PASSAGE } from '../data/presets';
@@ -570,10 +571,13 @@ export async function evaluateImitation(
  */
 export async function extractTextFromImage(
   base64DataUrl: string,
-  config: ModelConfig
+  config: ModelConfig,
+  mode: 'sentence' | 'passage' = 'sentence'
 ): Promise<string> {
   if (!config.apiKey.trim()) {
-    throw new Error('图片识图功能需要配置支持视觉的大模型 API Key（如通义千问 qwen-vl-plus / 智谱 glm-4v-plus / OpenAI gpt-4o-mini）。请点击右上角「模型设置」配置。');
+    throw new Error(
+      '图片识图功能需要配置支持视觉的大模型 API Key（如通义千问 qwen-vl-plus / 智谱 glm-4v-plus / OpenAI gpt-4o-mini）。请点击左下角「模型配置」进行设置。'
+    );
   }
 
   const content = await callChatCompletion(
@@ -582,7 +586,10 @@ export async function extractTextFromImage(
       {
         role: 'user',
         content: [
-          { type: 'text', text: VISION_OCR_PROMPT },
+          {
+            type: 'text',
+            text: mode === 'passage' ? PASSAGE_VISION_OCR_PROMPT : VISION_OCR_PROMPT,
+          },
           { type: 'image_url', image_url: { url: base64DataUrl } },
         ],
       },

@@ -149,3 +149,9 @@ export function buildImitationFeedbackPrompt(
 }
 
 export const VISION_OCR_PROMPT = `请精准提取图片中的英文句子（忽略页码、题号、中文批注、手写笔记与水印等无关内容）。如果有多句话请保留自然空格，修复换行连字符断行（如 tech-\\nnology 修复为 technology）。仅输出提取后的纯英文文本，不要附加任何解释或引号。`;
+
+export const PASSAGE_VISION_OCR_PROMPT = `请精准提取图片中的英文文章正文（忽略页码、题号、选项ABCD、中文批注、手写笔记、下划线与水印等无关内容）。
+要求：
+1. 严格保留文章原有的自然段落结构，段落之间用空行（两个换行符）分隔；
+2. 同一段落内部的换行拼接成正常空格，自动修复因排版换行产生的连字符断词（如 tech-\\nnology 修复为 technology）；
+3. 仅输出整理干净的纯英文文章正文，不要附加任何解释、标题前缀或 Markdown 围栏。`;
