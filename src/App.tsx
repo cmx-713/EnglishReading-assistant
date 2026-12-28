@@ -26,8 +26,10 @@ import {
 import { PRESET_ANALYSES, SAMPLE_PASSAGE } from './data/presets';
 import {
   analyzeSentence,
+  detectServerProxy,
   extractTextFromImage,
   PROVIDER_PRESETS,
+  ServerProxyStatus,
   triageParagraph,
 } from './services/analyzer';
 import { SyntaxTreePanel } from './components/SyntaxTreePanel';
@@ -109,12 +111,21 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
+  const [serverProxy, setServerProxy] = useState<ServerProxyStatus>({
+    configured: false,
+    model: null,
+    hasVision: false,
+  });
   const [returnTarget, setReturnTarget] = useState<{
     mode: AppMode;
     label: string;
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    detectServerProxy().then(setServerProxy);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_CONFIG_KEY, JSON.stringify(config));
@@ -418,12 +429,18 @@ export function App() {
           >
             <SlidersHorizontal
               className={`h-3.5 w-3.5 shrink-0 ${
-                config.apiKey.trim() ? 'text-[#436654]' : 'text-[#8B716D]'
+                config.apiKey.trim() || serverProxy.configured
+                  ? 'text-[#436654]'
+                  : 'text-[#8B716D]'
               }`}
             />
             {!sidebarCollapsed && (
               <span className="truncate">
-                {config.apiKey.trim() ? `${config.model} · 已连` : '离线演示 · 模型'}
+                {config.apiKey.trim()
+                  ? `${config.model} · 自配`
+                  : serverProxy.configured
+                    ? '内置 AI · 已就绪'
+                    : '离线演示 · 模型'}
               </span>
             )}
           </button>
@@ -682,6 +699,7 @@ export function App() {
       <SettingsModal
         open={settingsOpen}
         config={config}
+        serverProxy={serverProxy}
         onClose={() => setSettingsOpen(false)}
         onSave={setConfig}
       />

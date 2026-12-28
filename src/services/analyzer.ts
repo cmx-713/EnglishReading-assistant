@@ -65,38 +65,103 @@ function extractJson(raw: string): string {
   return trimmed;
 }
 
+export interface ServerProxyStatus {
+  configured: boolean;
+  model: string | null;
+  hasVision: boolean;
+}
+
+let cachedProxyStatus: ServerProxyStatus | null = null;
+
+/**
+ * 探活 Cloudflare Pages Functions 服务端内置代理（本地 npm run dev 时自动静默返回 false）
+ */
+export async function detectServerProxy(): Promise<ServerProxyStatus> {
+  if (cachedProxyStatus) return cachedProxyStatus;
+  try {
+    const res = await fetch('/api/chat', { method: 'GET' });
+    if (res.ok) {
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = await res.json();
+        cachedProxyStatus = {
+          configured: Boolean(data?.configured),
+          model: data?.model || null,
+          hasVision: Boolean(data?.hasVision),
+        };
+        return cachedProxyStatus;
+      }
+    }
+  } catch {
+    // Local Vite dev server without Pages Functions
+  }
+  cachedProxyStatus = { configured: false, model: null, hasVision: false };
+  return cachedProxyStatus;
+}
+
+function hasAvailableAI(config: ModelConfig): boolean {
+  return Boolean(config.apiKey.trim() || cachedProxyStatus?.configured);
+}
+
 async function callChatCompletion(
   config: ModelConfig,
   messages: Array<{ role: string; content: unknown }>,
   options?: { jsonMode?: boolean; useVision?: boolean; temperature?: number }
 ): Promise<string> {
-  const endpoint = `${config.baseUrl.replace(/\/+$/, '')}/chat/completions`;
-  const model = options?.useVision ? config.visionModel || config.model : config.model;
+  // 1. If user entered their own API Key, call their configured endpoint directly
+  if (config.apiKey.trim()) {
+    const endpoint = `${config.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+    const model = options?.useVision ? config.visionModel || config.model : config.model;
 
-  const body: Record<string, unknown> = {
-    model,
-    messages,
-    temperature: options?.temperature ?? 0.25,
-  };
-  if (options?.jsonMode) {
-    body.response_format = { type: 'json_object' };
+    const body: Record<string, unknown> = {
+      model,
+      messages,
+      temperature: options?.temperature ?? 0.25,
+    };
+    if (options?.jsonMode) {
+      body.response_format = { type: 'json_object' };
+    }
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${config.apiKey.trim()}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`模型接口返回 ${res.status}: ${errText.slice(0, 200) || res.statusText}`);
+    }
+
+    const data = await res.json();
+    const content = data?.choices?.[0]?.message?.content;
+    if (!content) throw new Error('模型未返回有效文本内容');
+    return typeof content === 'string' ? content : JSON.stringify(content);
   }
 
-  const res = await fetch(endpoint, {
+  // 2. Otherwise, call Cloudflare Pages Functions built-in proxy (/api/chat)
+  const proxyRes = await fetch('/api/chat', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${config.apiKey.trim()}`,
-    },
-    body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messages,
+      jsonMode: options?.jsonMode,
+      useVision: options?.useVision,
+      temperature: options?.temperature ?? 0.25,
+    }),
   });
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`模型接口返回 ${res.status}: ${errText.slice(0, 200) || res.statusText}`);
+  if (!proxyRes.ok) {
+    const errJson = await proxyRes.json().catch(() => null);
+    throw new Error(
+      errJson?.error || `内置模型服务返回 ${proxyRes.status}，请检查配置或改用自定义 Key`
+    );
   }
 
-  const data = await res.json();
+  const data = await proxyRes.json();
   const content = data?.choices?.[0]?.message?.content;
   if (!content) throw new Error('模型未返回有效文本内容');
   return typeof content === 'string' ? content : JSON.stringify(content);
@@ -143,7 +208,7 @@ export async function triageParagraph(
   text: string,
   config: ModelConfig
 ): Promise<ParagraphSentence[]> {
-  if (!config.apiKey.trim()) {
+  if (!hasAvailableAI(config)) {
     return splitParagraphHeuristic(text);
   }
   try {
@@ -401,7 +466,7 @@ export async function analyzeSentenceQuick(
   const cached = getCachedAnalysis(key);
   if (cached) return cached;
 
-  if (!config.apiKey.trim()) {
+  if (!hasAvailableAI(config)) {
     return buildOfflineFallbackAnalysis(normalized);
   }
 
@@ -455,7 +520,7 @@ export async function analyzeSentence(
     }
   }
 
-  if (!config.apiKey.trim()) {
+  if (!hasAvailableAI(config)) {
     return buildOfflineFallbackAnalysis(normalized);
   }
 
@@ -489,7 +554,7 @@ export async function askTutor(
   history: Array<{ role: 'user' | 'assistant'; content: string }>,
   config: ModelConfig
 ): Promise<string> {
-  if (!config.apiKey.trim()) {
+  if (!hasAvailableAI(config)) {
     const q = question.toLowerCase();
     if (q.includes('connected') || q.includes('connecting')) {
       return `**结论**：这里必须用过去分词 \`connected\`，不能用 \`connecting\`。\n\n**大白话理由**：判断用 \`-ed\` 还是 \`-ing\`，只需要找主句主语（这里是 \`we\`）。在英语习惯里，“人与某个地方/网络保持连接”表达为 \`be connected to\`（处于被连接的状态），省略 \`we are\` 后就留下 \`connected to\`。\n\n**超短对比**：\n- ✅ \`Connected to Wi-Fi, we can attend class.\`（处于连网状态）\n- ❌ \`Connecting to Wi-Fi\` 强调“正在动手去连网”的动作。\n\n💡 小思考：如果把句首的 \`Technology-enabled\` 还原成完整从句，主语是谁呀？`;
@@ -522,7 +587,7 @@ export async function evaluateImitation(
   analysis: SentenceAnalysis,
   config: ModelConfig
 ): Promise<ImitationFeedback> {
-  if (!config.apiKey.trim()) {
+  if (!hasAvailableAI(config)) {
     const hasComma = studentSentence.includes(',');
     const wordCount = studentSentence.trim().split(/\s+/).length;
     return {
@@ -574,7 +639,7 @@ export async function extractTextFromImage(
   config: ModelConfig,
   mode: 'sentence' | 'passage' = 'sentence'
 ): Promise<string> {
-  if (!config.apiKey.trim()) {
+  if (!hasAvailableAI(config)) {
     throw new Error(
       '图片识图功能需要配置支持视觉的大模型 API Key（如通义千问 qwen-vl-plus / 智谱 glm-4v-plus / OpenAI gpt-4o-mini）。请点击左下角「模型配置」进行设置。'
     );
@@ -664,7 +729,7 @@ export async function analyzePassage(
     paragraphs,
   };
 
-  if (!config.apiKey.trim()) {
+  if (!hasAvailableAI(config)) {
     return fallback;
   }
 
@@ -718,7 +783,7 @@ export async function translateParagraph(
   paragraphText: string,
   config: ModelConfig
 ): Promise<string> {
-  if (!config.apiKey.trim()) {
+  if (!hasAvailableAI(config)) {
     return '当前处于离线演示模式；点击左下角「模型配置」接入 DeepSeek / 通义千问 / 智谱 / OpenAI 后，即可按需生成任意导入文章的流畅段落译文。';
   }
   const res = await callChatCompletion(
@@ -747,7 +812,7 @@ export async function generatePassageQuiz(
   }
 
   const allSents = passage.paragraphs.flatMap((p) => p.sentences);
-  if (!config.apiKey.trim()) {
+  if (!hasAvailableAI(config)) {
     const firstEvidence = allSents.find((s) => s.isTopicSentence) || allSents[0];
     return [
       {
@@ -854,7 +919,7 @@ export async function generatePassageCloze(
     return picked;
   };
 
-  if (!config.apiKey.trim()) {
+  if (!hasAvailableAI(config)) {
     return buildOfflineCloze();
   }
 
@@ -907,7 +972,7 @@ export async function lookupWordDetail(
   if (local) return local;
 
   const clean = word.replace(/^[^a-zA-Z]+|[^a-zA-Z-]+$/g, '');
-  if (!config.apiKey.trim()) {
+  if (!hasAvailableAI(config)) {
     return {
       lemma: clean.toLowerCase(),
       cefr: 'B1',

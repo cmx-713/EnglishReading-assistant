@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Loader2, SlidersHorizontal, X, Zap } from 'lucide-react';
 import { ModelConfig } from '../types';
-import { PROVIDER_PRESETS } from '../services/analyzer';
+import { PROVIDER_PRESETS, ServerProxyStatus } from '../services/analyzer';
 
 interface SettingsModalProps {
   open: boolean;
   config: ModelConfig;
+  serverProxy?: ServerProxyStatus;
   onClose: () => void;
   onSave: (cfg: ModelConfig) => void;
 }
@@ -13,6 +14,7 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   config,
+  serverProxy,
   onClose,
   onSave,
 }) => {
@@ -31,7 +33,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleTest = async () => {
     if (mode === 'offline') {
-      setTestMsg('✓ 离线演示模式无需网络，已就绪。');
+      if (serverProxy?.configured) {
+        setTestMsg(`✓ 云端内置模型（${serverProxy.model || '已配置'}）已连通，学生免填密钥即可使用。`);
+      } else {
+        setTestMsg('✓ 离线演示模式无需网络，已就绪。');
+      }
       return;
     }
     if (!draft.apiKey.trim()) {
@@ -100,7 +106,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     mode === 'offline' ? 'text-[#872016]' : 'text-[#1A1C1A]'
                   }`}
                 >
-                  离线演示模式
+                  {serverProxy?.configured ? '内置模型（推荐）' : '离线演示模式'}
                 </span>
                 <span
                   className={`h-2 w-2 rounded-full ${
@@ -109,7 +115,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
               <p className="mt-1.5 text-[11px] leading-relaxed text-[#8B716D]">
-                使用内置精选语料与本地缓存，无需网络或密钥。
+                {serverProxy?.configured
+                  ? `使用已配置的在线模型（${serverProxy.model || '默认'}），免填密钥，打开即用。`
+                  : '使用内置精选语料与本地缓存，无需网络或密钥。'}
               </p>
             </button>
 
