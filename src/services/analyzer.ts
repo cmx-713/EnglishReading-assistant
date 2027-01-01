@@ -1009,7 +1009,7 @@ export async function generatePassageCloze(
   return buildOfflineCloze();
 }
 
-const WORD_CACHE_KEY = 'clausemind_word_cache_v1';
+const WORD_CACHE_KEY = 'clausemind_word_cache_v2';
 const memoryWordCache = new Map<string, CefrWordMeta>();
 const inflightWordLookups = new Map<string, Promise<CefrWordMeta>>();
 
@@ -1104,8 +1104,8 @@ export async function lookupWordDetail(
 
   const reqPromise = (async (): Promise<CefrWordMeta> => {
     try {
-      const prompt = `你是简洁快速的英语词典助手。输出紧凑 JSON（例句控制在 12 词内以加快响应）：
-{"lemma":"词元","cefr":"A1|A2|B1|B2|C1|C2","pos":"n./v./adj./adv.","phonetic":"/音标/","meaning":"简明中文释义","exampleEn":"简短地道例句","exampleZh":"中文译文"}`;
+      const prompt = `你是权威牛津英语学习词典助手。请给出单词尽量完整的全部常见词性与主要中文含义、3 组高频常见搭配以及 1 句自然双语例句。严格返回紧凑 JSON：
+{"lemma":"词元","cefr":"A1|A2|B1|B2|C1|C2","pos":"n. / v.","phonetic":"英 /.../ 美 /.../","meaning":"尽量包含全部常见词性与含义","collocations":[{"en":"搭配1","zh":"中文"},{"en":"搭配2","zh":"中文"},{"en":"搭配3","zh":"中文"}],"exampleEn":"简短地道例句","exampleZh":"中文译文"}`;
       const raw = await callAiTask(
         config,
         'lookup_word',
@@ -1119,12 +1119,19 @@ export async function lookupWordDetail(
       const parsed = JSON.parse(extractJson(raw));
       const validLevels: CefrLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
       const cefr: CefrLevel = validLevels.includes(parsed.cefr) ? parsed.cefr : 'B1';
+      const collocations = Array.isArray(parsed.collocations)
+        ? parsed.collocations
+            .filter((c: { en?: unknown; zh?: unknown }) => c && typeof c.en === 'string')
+            .slice(0, 4)
+            .map((c: { en: string; zh?: string }) => ({ en: c.en.trim(), zh: String(c.zh || '').trim() }))
+        : undefined;
       const meta: CefrWordMeta = {
         lemma: parsed.lemma || lowerKey,
         cefr,
         pos: parsed.pos || 'word',
         phonetic: parsed.phonetic || '',
         meaning: parsed.meaning || '暂无释义',
+        collocations,
         exampleEn: parsed.exampleEn || contextSentence,
         exampleZh: parsed.exampleZh || '',
       };

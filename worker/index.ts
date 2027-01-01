@@ -235,13 +235,13 @@ function buildMessagesForAction(body: AiRequestBody):
       return {
         messages: [
           { role: 'system', content: SERVER_PROMPTS.lookup_word },
-          { role: 'user', content: `词：${word}\n句：${contextSentence}` },
+          { role: 'user', content: `词：${word}\n语境句：${contextSentence}` },
         ],
         jsonMode: true,
         useVision: false,
         temperature: 0.1,
-        maxTokens: 180,
-        cacheSignature: `word:${word.toLowerCase()}`,
+        maxTokens: 320,
+        cacheSignature: `word_v2:${word.toLowerCase()}`,
       };
     }
 

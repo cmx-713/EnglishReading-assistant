@@ -3,7 +3,6 @@ import {
   ArrowRight,
   BookOpen,
   Clock,
-  Compass,
   FileUp,
   SlidersHorizontal,
   Sparkles,
@@ -52,7 +51,7 @@ export const DiscoveryHall: React.FC<Props> = ({
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [profileEditorOpen, setProfileEditorOpen] = useState(false);
 
-  const { diagnosis, items: recommendedItems } = useMemo(
+  const { items: recommendedItems } = useMemo(
     () => recommendArticles(catalogArticles, records, vocabBook, learnerProfile, 2),
     [catalogArticles, records, vocabBook, learnerProfile]
   );
@@ -105,60 +104,48 @@ export const DiscoveryHall: React.FC<Props> = ({
 
   return (
     <div className="space-y-6">
-      {/* Editorial Hero Header */}
-      <section className="rounded-2xl border border-[#E3E2E0] bg-white px-6 py-6 sm:px-8">
-        <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
-          <div className="max-w-2xl">
-            <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-[#F4F3F1] px-3 py-1 text-[11px] font-medium text-[#872016]">
-              <Compass className="h-3.5 w-3.5" />
-              《大学英语 1–4》跨册主题域 · 同主题拓展阅读大厅
-            </div>
-            <h1 className="text-[24px] font-semibold tracking-tight text-[#1A1C1A] sm:text-[26px]">
-              不知道读什么？按你的学期与主题选一篇开始精读
-            </h1>
-            <p className="mt-2 text-[13.5px] leading-relaxed text-[#58413E]">
-              围绕 4 册教材 24 个单元重构为 <strong className="font-semibold text-[#1A1C1A]">6 大螺旋进阶主题域</strong>，每篇均内置 <strong className="font-semibold text-[#436654]">原版 / 四级 B2 / 基础支架 B1</strong> 三级难度切换、逐词查词、段落译文与高阶词遮挡自测；也可随时导入课本段落或 PDF 自由精析。
-            </p>
-          </div>
+      {/* Editorial Minimal Header */}
+      <section className="flex flex-col justify-between gap-4 border-b border-[#E3E2E0] pb-5 lg:flex-row lg:items-center">
+        <div>
+          <h1 className="text-[22px] font-semibold tracking-tight text-[#1A1C1A]">
+            主题阅读导览
+          </h1>
+        </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onJumpToImport}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-4 py-2.5 text-xs font-medium text-white transition hover:bg-[#6E1810]"
-            >
-              <FileUp className="h-3.5 w-3.5" />
-              导入课本 / PDF / 拍照
-            </button>
-            <button
-              type="button"
-              onClick={onJumpToSingleSentence}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-3.5 py-2.5 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#EFEEEB]"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-[#872016]" />
-              直接拆长难句
-            </button>
-          </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onJumpToImport}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#6E1810]"
+          >
+            <FileUp className="h-3.5 w-3.5" />
+            导入课本 / PDF / 拍照
+          </button>
+          <button
+            type="button"
+            onClick={onJumpToSingleSentence}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-white px-3.5 py-2 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#F4F3F1]"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[#872016]" />
+            单句精析
+          </button>
         </div>
       </section>
 
-      {/* Explainable Personalized Recommendation Strip (Top 2) */}
-      <section className="rounded-2xl border border-[#436654]/30 bg-white p-5">
+      {/* Clean Personalized Recommendation Strip (Top 2) */}
+      <section className="rounded-2xl border border-[#E3E2E0] bg-white p-5">
         <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-md bg-[#436654] px-2.5 py-0.5 text-[11px] font-semibold text-white">
-              <Target className="h-3 w-3" />
-              为你精准推荐
-            </span>
-            <span className="text-xs text-[#58413E]">{diagnosis.summaryText}</span>
-          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-[#436654] px-2.5 py-1 text-[11px] font-semibold text-white">
+            <Target className="h-3 w-3" />
+            为你推荐
+          </span>
           <button
             type="button"
             onClick={() => setProfileEditorOpen((v) => !v)}
             className="inline-flex items-center gap-1 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-2.5 py-1 text-[11.5px] font-medium text-[#58413E] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A]"
           >
             <SlidersHorizontal className="h-3 w-3 text-[#872016]" />
-            {profileEditorOpen ? '收起学情设置' : '调整学情目标'}
+            {profileEditorOpen ? '收起设置' : '阅读偏好'}
           </button>
         </div>
 
@@ -230,45 +217,40 @@ export const DiscoveryHall: React.FC<Props> = ({
         )}
 
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-          {recommendedItems.map(({ article, reasons, suggestedVariant }) => {
-            const variantLabel =
-              suggestedVariant === 'b1'
-                ? '推荐先用 B1 支架版切入'
-                : suggestedVariant === 'b2'
-                  ? '推荐先用四级 B2 版切入'
-                  : '推荐直读原版';
+          {recommendedItems.map(({ article, suggestedVariant }) => {
+            const domain = domainMap.get(article.themeDomain);
             return (
               <div
                 key={`rec-${article.id}`}
                 onClick={() => onOpenArticle(article, suggestedVariant)}
-                className="group flex cursor-pointer flex-col justify-between rounded-xl border border-[#E3E2E0] bg-[#FAF9F6] p-4 transition hover:border-[#436654]/60 hover:bg-white"
+                className="group flex cursor-pointer flex-col justify-between rounded-xl border border-[#E3E2E0] bg-[#FAF9F6] p-4 transition hover:border-[#872016]/45 hover:bg-white"
               >
                 <div>
-                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <span className="font-semibold text-[#872016]">{article.unitRef}</span>
-                    <span className="rounded-full bg-[#C2E9D3]/45 px-2 py-0.5 font-medium text-[#436654]">
-                      {variantLabel}
-                    </span>
+                  <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-1.5">
+                      {domain && (
+                        <span className="rounded-md bg-[#C2E9D3]/40 px-2 py-0.5 font-medium text-[#436654]">
+                          {domain.shortLabel}
+                        </span>
+                      )}
+                      <span className="font-mono-num rounded-md border border-[#E3E2E0] bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-[#58413E]">
+                        {article.cefrLevel}
+                      </span>
+                    </div>
+                    <span className="text-[#8B716D]">{article.sourceLabel}</span>
                   </div>
                   <h3 className="font-english text-[16.5px] font-semibold leading-snug text-[#1A1C1A] transition group-hover:text-[#872016]">
                     {article.title}
                   </h3>
-                  <p className="mt-0.5 text-xs text-[#58413E]">{article.titleZh}</p>
+                  <p className="mt-1 text-xs text-[#58413E]">{article.titleZh}</p>
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E3E2E0]/75 pt-2.5">
-                  <div className="flex flex-wrap gap-1.5">
-                    {reasons.map((r, idx) => (
-                      <span
-                        key={idx}
-                        className="rounded bg-white px-2 py-0.5 text-[11px] text-[#436654] ring-1 ring-[#436654]/20"
-                      >
-                        ✦ {r}
-                      </span>
-                    ))}
-                  </div>
-                  <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-[#872016]">
-                    按推荐开始
+                <div className="mt-3 flex items-center justify-between border-t border-[#E3E2E0]/75 pt-2.5 text-[11.5px]">
+                  <span className="font-mono-num text-[#8B716D]">
+                    约 {article.readingMinutes} 分钟 · {article.wordCount} 词
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-[#872016]">
+                    立即精读
                     <ArrowRight className="h-3.5 w-3.5" />
                   </span>
                 </div>
@@ -367,22 +349,6 @@ export const DiscoveryHall: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* Active Domain Context Strip */}
-      {selectedDomain !== 'ALL' && domainMap.get(selectedDomain) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#436654]/25 bg-[#C2E9D3]/20 px-4 py-2.5 text-xs text-[#1A1C1A]">
-          <div>
-            <span className="font-semibold text-[#436654]">
-              {domainMap.get(selectedDomain)!.label}
-            </span>
-            <span className="mx-2 text-[#8B716D]">·</span>
-            <span className="text-[#58413E]">{domainMap.get(selectedDomain)!.description}</span>
-          </div>
-          <span className="font-mono-num text-[11px] text-[#436654]">
-            关联教材：{domainMap.get(selectedDomain)!.bookUnits}
-          </span>
-        </div>
-      )}
-
       {/* Editorial Bento Article Grid */}
       {filteredArticles.length === 0 ? (
         <div className="rounded-xl border border-[#E3E2E0] bg-white px-6 py-12 text-center">
@@ -418,9 +384,6 @@ export const DiscoveryHall: React.FC<Props> = ({
                   {/* Top Metadata Badges */}
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-md bg-[#F4F3F1] px-2 py-0.5 text-[11px] font-semibold text-[#872016]">
-                        {article.unitRef}
-                      </span>
                       {domain && (
                         <span className="rounded-md bg-[#C2E9D3]/35 px-2 py-0.5 text-[11px] font-medium text-[#436654]">
                           {domain.shortLabel}

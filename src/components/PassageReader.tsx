@@ -826,8 +826,8 @@ export const PassageReader: React.FC<Props> = ({
         <div className="space-y-5">
           <article className="rounded-xl border border-[#E3E2E0] bg-white px-7 py-8 sm:px-9">
             <header className="mb-6 border-b border-[#E3E2E0]/80 pb-5">
-              {/* Top Breadcrumb & Course Metadata */}
-              {(onBackToDiscovery || passage.unitRef || passage.sourceLabel) && (
+              {/* Minimal Breadcrumb & Source */}
+              {(onBackToDiscovery || passage.sourceLabel) && (
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     {onBackToDiscovery && (
@@ -839,11 +839,6 @@ export const PassageReader: React.FC<Props> = ({
                         <Compass className="h-3 w-3 text-[#872016]" />
                         返回导览大厅
                       </button>
-                    )}
-                    {passage.unitRef && (
-                      <span className="rounded-md bg-[#FCDBD6]/45 px-2 py-0.5 text-[11px] font-semibold text-[#872016]">
-                        {passage.unitRef}
-                      </span>
                     )}
                     {passage.sourceLabel && (
                       <span className="text-[11px] text-[#8B716D]">{passage.sourceLabel}</span>
@@ -942,10 +937,6 @@ export const PassageReader: React.FC<Props> = ({
                   {adaptError}
                 </div>
               )}
-
-              <p className="mt-3 text-xs text-[#8B716D]">
-                点击单词右侧查词与例句 · 悬停句尾可拆解长难句 · 段尾支持分段朗读与按需译文
-              </p>
             </header>
 
             <div className="space-y-6">
@@ -1496,6 +1487,28 @@ export const PassageReader: React.FC<Props> = ({
                       {activeWord.meta.meaning}
                     </p>
                   </div>
+
+                  {activeWord.meta.collocations && activeWord.meta.collocations.length > 0 && (
+                    <div>
+                      <div className="mb-1.5 text-xs text-[#8B716D]">常见搭配</div>
+                      <ul className="space-y-1.5 text-[13px]">
+                        {activeWord.meta.collocations.map((col, idx) => (
+                          <li
+                            key={idx}
+                            className="flex items-baseline gap-1.5 rounded-md bg-[#FAF9F6] px-2.5 py-1.5"
+                          >
+                            <span className="text-[#872016]">•</span>
+                            <span className="font-english font-medium text-[#1A1C1A]">
+                              {col.en}
+                            </span>
+                            {col.zh && (
+                              <span className="text-xs text-[#58413E]">（{col.zh}）</span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
                   <div>
                     <div className="mb-1.5 text-xs text-[#8B716D]">例句</div>

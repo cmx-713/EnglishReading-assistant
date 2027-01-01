@@ -215,7 +215,7 @@ export function mapCloudRowToDiscoveryArticle(row: CloudArticleRow): DiscoveryAr
     cefrLevel: (row.cefr_level as CefrLevel) || 'B2',
     readingMinutes,
     wordCount,
-    sourceLabel: row.is_pinned ? `📌 教师置顶 · ${row.source_name}` : row.source_name || '开放源外刊',
+    sourceLabel: row.source_name || '开放源外刊',
     keyExpressions: Array.isArray(row.key_expressions) ? row.key_expressions : [],
     passage: {
       id: row.id,

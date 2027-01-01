@@ -16,14 +16,19 @@ function restBase(env: SupabaseEnv): string {
 const SUPABASE_SCHEMA = 'reading_assistant';
 
 function serviceHeaders(env: SupabaseEnv, extra?: Record<string, string>): Record<string, string> {
-  return {
-    apikey: env.SUPABASE_SERVICE_ROLE_KEY!,
-    Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY!}`,
+  const key = env.SUPABASE_SERVICE_ROLE_KEY!.trim();
+  const headers: Record<string, string> = {
+    apikey: key,
     'Content-Type': 'application/json',
     'Accept-Profile': SUPABASE_SCHEMA,
     'Content-Profile': SUPABASE_SCHEMA,
     ...extra,
   };
+  // Legacy service_role JWTs (eyJ...) require Bearer auth; new sb_secret_ keys authenticate via apikey header
+  if (key.startsWith('eyJ')) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+  return headers;
 }
 
 export async function sha256Hex(input: string): Promise<string> {

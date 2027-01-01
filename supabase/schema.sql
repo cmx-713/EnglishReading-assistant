@@ -131,7 +131,12 @@ create policy "ra_profiles_select_self_or_teacher" on reading_assistant.profiles
 
 drop policy if exists "ra_profiles_update_self" on reading_assistant.profiles;
 create policy "ra_profiles_update_self" on reading_assistant.profiles
-  for update using (auth.uid() = id);
+  for update
+  using (auth.uid() = id)
+  with check (
+    auth.uid() = id
+    and role = (select p.role from reading_assistant.profiles p where p.id = auth.uid())
+  );
 
 drop policy if exists "ra_articles_select_published_or_teacher" on reading_assistant.articles;
 create policy "ra_articles_select_published_or_teacher" on reading_assistant.articles

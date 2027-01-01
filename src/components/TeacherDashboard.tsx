@@ -101,6 +101,12 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
         method: 'POST',
         headers: { Authorization: `Bearer ${user.accessToken}` },
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          '当前为本地前端预览环境（localhost），未运行 Cloudflare Worker 后端；请合并部署到 Cloudflare 线上环境并配置 GUARDIAN_API_KEY 与 SUPABASE_SERVICE_ROLE_KEY 后点击此按钮。'
+        );
+      }
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data?.error || `抓取接口返回 ${res.status}`);
