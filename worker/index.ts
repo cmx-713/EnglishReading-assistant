@@ -89,6 +89,7 @@ function buildMessagesForAction(body: AiRequestBody): {
   jsonMode: boolean;
   useVision: boolean;
   temperature: number;
+  maxTokens?: number;
 } | { error: string } {
   const action = body.action;
   if (!action) {
@@ -197,16 +198,17 @@ function buildMessagesForAction(body: AiRequestBody): {
 
     case 'lookup_word': {
       const word = safeStr(body.word, 80);
-      const contextSentence = safeStr(body.contextSentence, 600);
+      const contextSentence = safeStr(body.contextSentence, 260);
       if (!word) return { error: '缺少单词 word' };
       return {
         messages: [
           { role: 'system', content: SERVER_PROMPTS.lookup_word },
-          { role: 'user', content: `单词：${word}\n所在句：${contextSentence}` },
+          { role: 'user', content: `词：${word}\n句：${contextSentence}` },
         ],
         jsonMode: true,
         useVision: false,
-        temperature: 0.2,
+        temperature: 0.1,
+        maxTokens: 180,
       };
     }
 
@@ -307,6 +309,7 @@ async function callUpstreamLlm(
     jsonMode: boolean;
     useVision: boolean;
     temperature: number;
+    maxTokens?: number;
   }
 ): Promise<Response> {
   const endpoint = `${env.LLM_BASE_URL!.replace(/\/+$/, '')}/chat/completions`;
@@ -321,6 +324,9 @@ async function callUpstreamLlm(
   };
   if (params.jsonMode) {
     upstreamBody.response_format = { type: 'json_object' };
+  }
+  if (typeof params.maxTokens === 'number') {
+    upstreamBody.max_tokens = params.maxTokens;
   }
 
   try {

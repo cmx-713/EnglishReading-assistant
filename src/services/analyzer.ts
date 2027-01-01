@@ -1009,8 +1009,55 @@ export async function generatePassageCloze(
   return buildOfflineCloze();
 }
 
+const WORD_CACHE_KEY = 'clausemind_word_cache_v1';
+const memoryWordCache = new Map<string, CefrWordMeta>();
+const inflightWordLookups = new Map<string, Promise<CefrWordMeta>>();
+
+function readPersistentWordCache(): Record<string, CefrWordMeta> {
+  try {
+    const raw = localStorage.getItem(WORD_CACHE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getCachedWordMeta(wordKey: string): CefrWordMeta | null {
+  if (memoryWordCache.has(wordKey)) {
+    return memoryWordCache.get(wordKey)!;
+  }
+  const store = readPersistentWordCache();
+  const hit = store[wordKey];
+  if (hit) {
+    memoryWordCache.set(wordKey, hit);
+    return hit;
+  }
+  return null;
+}
+
+function saveCachedWordMeta(keys: string[], meta: CefrWordMeta): void {
+  const store = readPersistentWordCache();
+  for (const k of keys) {
+    const norm = k.trim().toLowerCase();
+    if (!norm) continue;
+    memoryWordCache.set(norm, meta);
+    store[norm] = meta;
+  }
+  // Keep cache bounded to 1500 entries
+  const entries = Object.entries(store);
+  const trimmed = entries.length > 1500 ? Object.fromEntries(entries.slice(-1500)) : store;
+  try {
+    localStorage.setItem(WORD_CACHE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
 /**
- * 右侧面板点击查词：优先匹配权威本地词典，未命中且已配置 API 时调用在线大模型返回精准 CEFR + 语境释义 + 双语例句
+ * 右侧面板点击查词：
+ * 1) 优先匹配内置 CEFR 权威词典（0ms）；
+ * 2) 其次命中浏览器永久本地缓存（查过一次永不再调 API，0ms）；
+ * 3) 仅首次未命中时按需调大模型返回精准释义与简短例句并永久缓存。
  */
 export async function lookupWordDetail(
   word: string,
@@ -1021,62 +1068,86 @@ export async function lookupWordDetail(
   if (local) return local;
 
   const clean = word.replace(/^[^a-zA-Z]+|[^a-zA-Z-]+$/g, '');
-  if (!hasAvailableAI(config)) {
+  const lowerKey = clean.toLowerCase();
+  if (!lowerKey) {
     return {
-      lemma: clean.toLowerCase(),
+      lemma: word,
       cefr: 'B1',
       pos: 'word',
       phonetic: '',
-      meaning: '暂未收录于内置词库；配置右上角模型 API 后可实时查任意单词的精准 CEFR 等级、释义与例句。',
+      meaning: '无法识别该词条',
+      exampleEn: contextSentence,
+      exampleZh: '',
+    };
+  }
+
+  // Hit persistent local cache (instant 0ms, zero API cost)
+  const cached = getCachedWordMeta(lowerKey);
+  if (cached) return cached;
+
+  if (!hasAvailableAI(config)) {
+    return {
+      lemma: lowerKey,
+      cefr: 'B1',
+      pos: 'word',
+      phonetic: '',
+      meaning: '暂未收录于内置词库；配置左下角模型 API 后查过一次将自动永久缓存。',
       exampleEn: contextSentence,
       exampleZh: '（以上为当前文章中的原句语境）',
     };
   }
 
-  try {
-    const prompt = `你是权威牛津英语学习词典助手。请根据 CEFR（Oxford 3000/5000 标准）准确评估单词等级，给出贴合语境的简洁中文释义和 1 句自然地道的双语例句。严格返回 JSON：
-{
-  "lemma": "词元原形",
-  "cefr": "A1|A2|B1|B2|C1|C2",
-  "pos": "词性如 n./v./adj.",
-  "phonetic": "/音标/",
-  "meaning": "简明中文释义",
-  "exampleEn": "一句包含该词的地道英文例句",
-  "exampleZh": "对应中文翻译"
-}`;
-    const raw = await callAiTask(
-      config,
-      'lookup_word',
-      { word: clean, contextSentence },
-      [
-        { role: 'system', content: prompt },
-        { role: 'user', content: `单词：${clean}\n所在句：${contextSentence}` },
-      ],
-      { jsonMode: true, temperature: 0.2 }
-    );
-    const parsed = JSON.parse(extractJson(raw));
-    const validLevels: CefrLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
-    const cefr: CefrLevel = validLevels.includes(parsed.cefr) ? parsed.cefr : 'B1';
-    return {
-      lemma: parsed.lemma || clean.toLowerCase(),
-      cefr,
-      pos: parsed.pos || 'word',
-      phonetic: parsed.phonetic || '',
-      meaning: parsed.meaning || '暂无释义',
-      exampleEn: parsed.exampleEn || contextSentence,
-      exampleZh: parsed.exampleZh || '',
-    };
-  } catch {
-    return {
-      lemma: clean.toLowerCase(),
-      cefr: 'B1',
-      pos: 'word',
-      phonetic: '',
-      meaning: '查询失败，请检查模型 API 配置。',
-      exampleEn: contextSentence,
-      exampleZh: '',
-    };
+  // Deduplicate concurrent clicks on the same word
+  if (inflightWordLookups.has(lowerKey)) {
+    return inflightWordLookups.get(lowerKey)!;
   }
+
+  const reqPromise = (async (): Promise<CefrWordMeta> => {
+    try {
+      const prompt = `你是简洁快速的英语词典助手。输出紧凑 JSON（例句控制在 12 词内以加快响应）：
+{"lemma":"词元","cefr":"A1|A2|B1|B2|C1|C2","pos":"n./v./adj./adv.","phonetic":"/音标/","meaning":"简明中文释义","exampleEn":"简短地道例句","exampleZh":"中文译文"}`;
+      const raw = await callAiTask(
+        config,
+        'lookup_word',
+        { word: clean, contextSentence: contextSentence.slice(0, 240) },
+        [
+          { role: 'system', content: prompt },
+          { role: 'user', content: `词：${clean}\n句：${contextSentence.slice(0, 240)}` },
+        ],
+        { jsonMode: true, temperature: 0.1 }
+      );
+      const parsed = JSON.parse(extractJson(raw));
+      const validLevels: CefrLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+      const cefr: CefrLevel = validLevels.includes(parsed.cefr) ? parsed.cefr : 'B1';
+      const meta: CefrWordMeta = {
+        lemma: parsed.lemma || lowerKey,
+        cefr,
+        pos: parsed.pos || 'word',
+        phonetic: parsed.phonetic || '',
+        meaning: parsed.meaning || '暂无释义',
+        exampleEn: parsed.exampleEn || contextSentence,
+        exampleZh: parsed.exampleZh || '',
+      };
+      // Permanently cache under both surface form and lemma
+      saveCachedWordMeta([lowerKey, meta.lemma], meta);
+      return meta;
+    } catch {
+      return {
+        lemma: lowerKey,
+        cefr: 'B1',
+        pos: 'word',
+        phonetic: '',
+        meaning: '查询失败，请检查模型 API 配置。',
+        exampleEn: contextSentence,
+        exampleZh: '',
+      };
+    } finally {
+      inflightWordLookups.delete(lowerKey);
+    }
+  })();
+
+  inflightWordLookups.set(lowerKey, reqPromise);
+  return reqPromise;
 }
 
 /**

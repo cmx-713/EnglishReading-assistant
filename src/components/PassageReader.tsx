@@ -56,6 +56,7 @@ import {
   extractTextFromImage,
   generatePassageCloze,
   generatePassageQuiz,
+  getCachedWordMeta,
   lookupWordDetail,
   translateParagraph,
 } from '../services/analyzer';
@@ -357,7 +358,9 @@ export const PassageReader: React.FC<Props> = ({
     setSelectedSentence(null);
     setCopiedExample(false);
 
-    const localMeta = lookupCefrWord(word);
+    const localMeta =
+      lookupCefrWord(word) ||
+      getCachedWordMeta(word.replace(/^[^a-zA-Z]+|[^a-zA-Z-]+$/g, '').toLowerCase());
     if (localMeta) {
       setActiveWord({
         surfaceWord: word,
