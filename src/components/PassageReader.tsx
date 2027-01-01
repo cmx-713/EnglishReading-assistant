@@ -52,6 +52,8 @@ import {
   splitTextWithPhrases,
 } from '../utils/cefr';
 import { parseArticleFile } from '../utils/fileImporter';
+import { selectTopComplexSentences } from '../utils/complexPreanalyzer';
+import { lookupPreanalyzedSentence } from '../data/preanalyzedSentences';
 import { lookupOfflineDictWord, preloadOfflineDict } from '../utils/offlineDict';
 import {
   extractPassageTextbookHits,
@@ -340,8 +342,12 @@ export const PassageReader: React.FC<Props> = ({
     [activeParagraphs]
   );
   const complexSentences = useMemo(
-    () => allSentences.filter((s) => s.isComplex),
-    [allSentences]
+    () => selectTopComplexSentences(activeParagraphs, 5),
+    [activeParagraphs]
+  );
+  const topComplexIdSet = useMemo(
+    () => new Set(complexSentences.map((s) => s.id)),
+    [complexSentences]
   );
 
   const passageCefrWords = useMemo(() => {
@@ -644,6 +650,13 @@ export const PassageReader: React.FC<Props> = ({
     setActiveWord(null);
     setSelectedSentence(sent);
     if (sentenceCache[sent.id]) return;
+
+    const prebuilt = lookupPreanalyzedSentence(sent.text);
+    if (prebuilt) {
+      setSentenceCache((prev) => ({ ...prev, [sent.id]: prebuilt }));
+      onRecordSentence?.(prebuilt);
+      return;
+    }
 
     setSentenceLoading(true);
     try {
@@ -1313,7 +1326,7 @@ export const PassageReader: React.FC<Props> = ({
                           sentBg = 'bg-[#F4F3F1]';
                         } else if (highlightTopic && sent.isTopicSentence) {
                           sentBg = 'bg-[#FCDBD6]/40';
-                        } else if (highlightComplex && sent.isComplex && isHovered) {
+                        } else if (highlightComplex && topComplexIdSet.has(sent.id) && isHovered) {
                           sentBg = 'bg-[#F4F3F1]';
                         }
 
@@ -1326,7 +1339,7 @@ export const PassageReader: React.FC<Props> = ({
                             className={`mr-1.5 inline rounded-[4px] px-0.5 py-0.5 transition-colors ${sentBg}`}
                           >
                             {renderSentenceTokens(sent)}
-                            {(isHovered || isSelected || (highlightComplex && sent.isComplex)) && (
+                            {(isHovered || isSelected || (highlightComplex && topComplexIdSet.has(sent.id))) && (
                               <span className="ml-1 inline-flex items-center gap-1 font-sans text-[11px] align-baseline">
                                 <button
                                   type="button"
@@ -1980,7 +1993,17 @@ export const PassageReader: React.FC<Props> = ({
                   <ArrowLeft className="h-3.5 w-3.5" />
                   返回高阶词
                 </button>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
+                  {complexSentences.length > 0 && (
+                    <span className="font-mono-num text-[11px] text-[#8B716D]">
+                      核心句{' '}
+                      {Math.max(
+                        1,
+                        complexSentences.findIndex((s) => s.id === selectedSentence.id) + 1
+                      )}
+                      /{complexSentences.length}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleStepComplex(-1)}

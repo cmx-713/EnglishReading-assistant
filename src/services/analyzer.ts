@@ -23,6 +23,7 @@ import {
   VISION_OCR_PROMPT,
 } from '../prompts/systemPrompts';
 import { PRESET_ANALYSES, SAMPLE_PASSAGE } from '../data/presets';
+import { lookupPreanalyzedSentence } from '../data/preanalyzedSentences';
 
 export const PROVIDER_PRESETS = [
   {
@@ -474,9 +475,11 @@ export async function analyzeSentenceQuick(
   const normalized = sentence.trim().replace(/\s+/g, ' ');
   const key = normalized.toLowerCase();
 
-  const preset = PRESET_ANALYSES.find(
-    (p) => p.sentence.trim().replace(/\s+/g, ' ').toLowerCase() === key
-  );
+  const preset =
+    lookupPreanalyzedSentence(normalized) ||
+    PRESET_ANALYSES.find(
+      (p) => p.sentence.trim().replace(/\s+/g, ' ').toLowerCase() === key
+    );
   if (preset) return preset;
 
   const cached = getCachedAnalysis(key);

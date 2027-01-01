@@ -587,6 +587,80 @@ async function handleAdminRoutes(request: Request, env: Env, pathname: string): 
     return jsonResponse(result, result.ok ? 200 : 500);
   }
 
+  if (pathname === '/api/admin/articles/preanalyze' && request.method === 'POST') {
+    let payload: { articleId?: string; sentences?: string[] };
+    try {
+      payload = await request.json();
+    } catch {
+      return jsonResponse({ error: 'JSON 格式无效' }, 400);
+    }
+    const rawList = Array.isArray(payload.sentences) ? payload.sentences : [];
+    const sentences = rawList
+      .map((s) => safeStr(s, 1500))
+      .filter((s) => s.length >= 15)
+      .slice(0, 5);
+    if (sentences.length === 0) {
+      return jsonResponse({ error: '缺少待预拆的典型长难句列表' }, 400);
+    }
+    if (!env.LLM_BASE_URL || !env.LLM_API_KEY || !env.LLM_MODEL) {
+      return jsonResponse({ error: '服务端未配置大模型环境变量，无法预拆长难句' }, 503);
+    }
+
+    const endpoint = `${env.LLM_BASE_URL.replace(/\/+$/, '')}/chat/completions`;
+    let cachedHit = 0;
+    let newlyAnalyzed = 0;
+    let failed = 0;
+
+    for (const sentence of sentences) {
+      const cacheKey = `fast_clause:${await sha256Hex(`fast_clause:${sentence.toLowerCase()}`)}`;
+      const existing = await getSharedAiCache(env, cacheKey);
+      if (existing) {
+        cachedHit += 1;
+        continue;
+      }
+
+      try {
+        const upstreamRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${env.LLM_API_KEY.trim()}`,
+          },
+          body: JSON.stringify({
+            model: env.LLM_MODEL,
+            messages: [
+              { role: 'system', content: SERVER_PROMPTS.fast_clause },
+              { role: 'user', content: sentence },
+            ],
+            response_format: { type: 'json_object' },
+            temperature: 0.15,
+          }),
+        });
+        if (!upstreamRes.ok) {
+          failed += 1;
+          continue;
+        }
+        const parsed = await upstreamRes.json();
+        await setSharedAiCache(env, {
+          cacheKey,
+          action: 'fast_clause',
+          articleId: payload.articleId,
+          payload: parsed,
+        });
+        newlyAnalyzed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+
+    return jsonResponse({
+      total: sentences.length,
+      cachedHit,
+      newlyAnalyzed,
+      failed,
+    });
+  }
+
   return jsonResponse({ error: 'Not Found' }, 404);
 }
 

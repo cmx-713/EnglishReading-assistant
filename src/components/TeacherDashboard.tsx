@@ -13,6 +13,7 @@ import {
   Printer,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   UserPlus,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { BookTag, CefrLevel, ThemeDomainId } from '../types';
 import { BOOK_TAGS, THEME_DOMAINS } from '../data/discoveryCatalog';
+import { extractTopComplexTextsFromRaw } from '../utils/complexPreanalyzer';
 import {
   ClassStudentMetric,
   CloudArticleRow,
@@ -51,6 +53,7 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
   const [editTitleZh, setEditTitleZh] = useState('');
   const [editHookZh, setEditHookZh] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [preanalyzingId, setPreanalyzingId] = useState<string | null>(null);
 
   // Batch student & class management state
   const [classes, setClasses] = useState<TeacherClassRow[]>([]);
@@ -198,6 +201,45 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
       setStatusMsg('✓ 文章内容与状态已更新并同步至导览大厅');
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : '操作失败');
+    }
+  };
+
+  const handlePreanalyzeArticle = async (art: CloudArticleRow, silent = false) => {
+    const sentences = extractTopComplexTextsFromRaw(art.raw_text || '', 5);
+    if (sentences.length === 0) return;
+    setPreanalyzingId(art.id);
+    if (!silent) setStatusMsg(null);
+    try {
+      const res = await fetch('/api/admin/articles/preanalyze', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.accessToken}`,
+        },
+        body: JSON.stringify({ articleId: art.id, sentences }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        if (!silent) {
+          setStatusMsg(
+            '预拆提示：本地 Vite 开发服务器不包含服务端预拆接口；部署到 Cloudflare Workers 后即可自动预拆 5 句典型长难句并写入公共缓存。'
+          );
+        }
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || '预拆失败');
+      if (!silent) {
+        setStatusMsg(
+          `✓ 已完成《${art.title}》5 句典型长难句预拆：新拆 ${data.newlyAnalyzed} 句，命中已有缓存 ${data.cachedHit} 句，全班学生点击即可 0ms 秒开。`
+        );
+      }
+    } catch (err) {
+      if (!silent) {
+        setStatusMsg(err instanceof Error ? err.message : '预拆长难句失败');
+      }
+    } finally {
+      setPreanalyzingId(null);
     }
   };
 
@@ -694,9 +736,10 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            handleReviewAction(art.id, { status: 'published', is_pinned: false })
-                          }
+                          onClick={async () => {
+                            await handleReviewAction(art.id, { status: 'published', is_pinned: false });
+                            handlePreanalyzeArticle(art, true);
+                          }}
                           className="inline-flex items-center gap-1 rounded-lg bg-[#436654] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#355243]"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
@@ -793,6 +836,20 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={preanalyzingId === art.id}
+                        onClick={() => handlePreanalyzeArticle(art)}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E3E2E0] px-2.5 py-1 text-[11px] text-[#436654] hover:bg-[#F4F3F1] disabled:opacity-50"
+                        title="预先拆解本篇 5 句典型长难句并写入全站公共缓存"
+                      >
+                        {preanalyzingId === art.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3 w-3" />
+                        )}
+                        预拆 5 句
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleStartEditArticle(art)}
