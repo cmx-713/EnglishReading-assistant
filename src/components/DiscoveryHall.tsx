@@ -21,6 +21,7 @@ import {
 } from '../types';
 import { DISCOVERY_ARTICLES, THEME_DOMAINS } from '../data/discoveryCatalog';
 import { recommendArticles } from '../utils/recommender';
+import { speakNaturalEnglish, stopAllSpeech } from '../utils/speech';
 
 interface Props {
   articles?: DiscoveryArticle[];
@@ -84,25 +85,21 @@ export const DiscoveryHall: React.FC<Props> = ({
 
   const handlePreviewSpeak = (e: React.MouseEvent, article: DiscoveryArticle) => {
     e.stopPropagation();
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-
     if (playingId === article.id) {
-      window.speechSynthesis.cancel();
+      stopAllSpeech();
       setPlayingId(null);
       return;
     }
 
-    window.speechSynthesis.cancel();
     const leadSentence =
       article.passage.paragraphs[0]?.sentences.slice(0, 2).map((s) => s.text).join(' ') ||
       article.title;
-    const utter = new SpeechSynthesisUtterance(leadSentence);
-    utter.lang = 'en-US';
-    utter.rate = 0.92;
-    utter.onend = () => setPlayingId(null);
-    utter.onerror = () => setPlayingId(null);
     setPlayingId(article.id);
-    window.speechSynthesis.speak(utter);
+    speakNaturalEnglish(leadSentence, {
+      rate: 0.95,
+      onEnd: () => setPlayingId((curr) => (curr === article.id ? null : curr)),
+      onError: () => setPlayingId((curr) => (curr === article.id ? null : curr)),
+    });
   };
 
   return (

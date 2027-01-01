@@ -51,6 +51,13 @@ import {
 } from '../utils/cefr';
 import { parseArticleFile } from '../utils/fileImporter';
 import {
+  getSavedAccent,
+  saveAccent,
+  speakNaturalEnglish,
+  SpeechAccent,
+  stopAllSpeech,
+} from '../utils/speech';
+import {
   adaptPassageDifficulty,
   analyzePassage,
   analyzeSentenceQuick,
@@ -163,8 +170,9 @@ export const PassageReader: React.FC<Props> = ({
   const [adaptingLevel, setAdaptingLevel] = useState<'b1' | 'b2' | null>(null);
   const [adaptError, setAdaptError] = useState<string | null>(null);
 
-  // Audio playback state (full passage & per-paragraph)
-  const [speechRate, setSpeechRate] = useState<number>(0.92);
+  // Audio playback state (full passage & per-paragraph, UK/US accent)
+  const [speechRate, setSpeechRate] = useState<number>(0.95);
+  const [speechAccent, setSpeechAccent] = useState<SpeechAccent>(() => getSavedAccent());
   const [speakingTarget, setSpeakingTarget] = useState<string | null>(null);
 
   // Vocab mask self-test state (anti-passive reading)
@@ -266,11 +274,13 @@ export const PassageReader: React.FC<Props> = ({
       setClozeSubmitted(false);
     }
 
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopAllSpeech();
     setSpeakingTarget(null);
   }, [passage.rawText, passage.id, initialDifficultyVariant]);
+
+  useEffect(() => {
+    return () => stopAllSpeech();
+  }, []);
 
   useEffect(() => {
     if (quizList.length === 0 && clozeList.length === 0) return;
@@ -358,22 +368,28 @@ export const PassageReader: React.FC<Props> = ({
   };
 
   const speak = (text: string, rate = speechRate, targetKey?: string) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     if (targetKey && speakingTarget === targetKey) {
-      window.speechSynthesis.cancel();
+      stopAllSpeech();
       setSpeakingTarget(null);
       return;
     }
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'en-US';
-    utter.rate = rate;
-    if (targetKey) {
-      setSpeakingTarget(targetKey);
-      utter.onend = () => setSpeakingTarget((curr) => (curr === targetKey ? null : curr));
-      utter.onerror = () => setSpeakingTarget((curr) => (curr === targetKey ? null : curr));
-    }
-    window.speechSynthesis.speak(utter);
+    if (targetKey) setSpeakingTarget(targetKey);
+    speakNaturalEnglish(text, {
+      accent: speechAccent,
+      rate,
+      onEnd: () => {
+        if (targetKey) setSpeakingTarget((curr) => (curr === targetKey ? null : curr));
+      },
+      onError: () => {
+        if (targetKey) setSpeakingTarget((curr) => (curr === targetKey ? null : curr));
+      },
+    });
+  };
+
+  const handleToggleAccent = () => {
+    const next: SpeechAccent = speechAccent === 'us' ? 'uk' : 'us';
+    setSpeechAccent(next);
+    saveAccent(next);
   };
 
   const handleSpeakFullPassage = () => {
@@ -977,7 +993,7 @@ export const PassageReader: React.FC<Props> = ({
                         className="inline-flex items-center gap-1 rounded-md bg-[#F4F3F1] px-2.5 py-1 text-[11px] font-medium text-[#58413E] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A]"
                       >
                         <Compass className="h-3 w-3 text-[#872016]" />
-                        返回导览大厅
+                        返回主题导览
                       </button>
                     )}
                     {passage.sourceLabel && (
@@ -1052,6 +1068,14 @@ export const PassageReader: React.FC<Props> = ({
                         朗读全文
                       </>
                     )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleAccent}
+                    className="rounded-lg border border-[#E3E2E0] bg-white px-2 py-1 text-[11px] font-medium text-[#58413E] hover:bg-[#F4F3F1]"
+                    title="切换英音 / 美音"
+                  >
+                    {speechAccent === 'uk' ? '英音' : '美音'}
                   </button>
                   <button
                     type="button"
@@ -1940,7 +1964,7 @@ export const PassageReader: React.FC<Props> = ({
                     onClick={() => onJumpToSingleMode(currentAnalysis.sentence)}
                     className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#872016]/30 bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#872016] transition hover:bg-[#FCDBD6]/35"
                   >
-                    去「单句精析」深度拆解与仿写 →
+                    去「长难句精析」深度拆解与仿写 →
                   </button>
                 </div>
               )}

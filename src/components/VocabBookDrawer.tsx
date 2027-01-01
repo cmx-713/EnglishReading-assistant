@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { CefrLevel, ModelConfig, SavedVocabEntry } from '../types';
 import { formatExamLevel, getExamTagForCefr, lookupCefrWord } from '../utils/cefr';
+import { speakNaturalEnglish } from '../utils/speech';
 import {
   checkVocabSentenceUsage,
   generateVocabBookDrill,
@@ -139,12 +140,7 @@ export const VocabBookPage: React.FC<Props> = ({
     filtered.find((i) => i.id === selectedId) || filtered[0] || null;
 
   const speak = (text: string) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'en-US';
-    utter.rate = 0.9;
-    window.speechSynthesis.speak(utter);
+    speakNaturalEnglish(text, { rate: 0.95 });
   };
 
   const handleExportCsv = () => {

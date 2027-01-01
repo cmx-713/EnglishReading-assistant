@@ -426,9 +426,9 @@ export function App() {
     icon: React.FC<{ className?: string }>;
     badge?: number;
   }[] = [
-    { id: 'discovery', label: '导览大厅', icon: Compass },
-    { id: 'passage', label: '篇章伴读', icon: BookOpenText },
-    { id: 'sentence', label: '单句精析', icon: SplitSquareHorizontal },
+    { id: 'discovery', label: '主题导览', icon: Compass },
+    { id: 'passage', label: '阅读工作台', icon: BookOpenText },
+    { id: 'sentence', label: '长难句精析', icon: SplitSquareHorizontal },
     { id: 'vocab', label: '生词本', icon: BookMarked, badge: vocabBook.length },
     { id: 'records', label: '学习记录', icon: BarChart3 },
     ...(userSession?.role === 'teacher'
@@ -784,7 +784,7 @@ export function App() {
               onJumpToSingleMode={(sent, preloaded) =>
                 handleJumpToSingleMode(sent, preloaded, {
                   mode: 'passage',
-                  label: `篇章伴读《${passage.title}》`,
+                  label: `阅读工作台《${passage.title}》`,
                 })
               }
               onOpenTutor={() => setTutorOpen(true)}
