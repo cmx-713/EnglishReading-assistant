@@ -88,6 +88,10 @@ interface Props {
     correctCount: number;
     totalCount: number;
   }) => void;
+  onRecordDifficulty?: (item: {
+    passageTitle: string;
+    variant: DifficultyVariant;
+  }) => void;
 }
 
 type CefrFilter = 'OFF' | 'B1' | 'B2' | 'C1' | 'C2';
@@ -154,6 +158,7 @@ export const PassageReader: React.FC<Props> = ({
   onBackToDiscovery,
   onRecordSentence,
   onRecordQuiz,
+  onRecordDifficulty,
 }) => {
   const [highlightTopic, setHighlightTopic] = useState(false);
   const [highlightComplex, setHighlightComplex] = useState(true);
@@ -249,7 +254,9 @@ export const PassageReader: React.FC<Props> = ({
     const hasPrebuilt =
       initialDifficultyVariant === 'original' ||
       Boolean(passage.adaptedVersions?.[initialDifficultyVariant]);
-    setDifficultyVariant(hasPrebuilt ? initialDifficultyVariant : 'original');
+    const resolvedVariant: DifficultyVariant = hasPrebuilt ? initialDifficultyVariant : 'original';
+    setDifficultyVariant(resolvedVariant);
+    onRecordDifficulty?.({ passageTitle: passage.title, variant: resolvedVariant });
     setAdaptedCache(passage.adaptedVersions || {});
     setAdaptingLevel(null);
     setAdaptError(null);
@@ -444,6 +451,7 @@ export const PassageReader: React.FC<Props> = ({
     setAdaptError(null);
     if (target === 'original') {
       setDifficultyVariant('original');
+      onRecordDifficulty?.({ passageTitle: passage.title, variant: 'original' });
       setOpenTranslations({});
       setSelectedSentence(null);
       setActiveWord(null);
@@ -451,6 +459,7 @@ export const PassageReader: React.FC<Props> = ({
     }
     if (adaptedCache[target]) {
       setDifficultyVariant(target);
+      onRecordDifficulty?.({ passageTitle: passage.title, variant: target });
       setOpenTranslations({});
       setSelectedSentence(null);
       setActiveWord(null);
@@ -461,6 +470,7 @@ export const PassageReader: React.FC<Props> = ({
       const adapted = await adaptPassageDifficulty(passage, target, config);
       setAdaptedCache((prev) => ({ ...prev, [target]: adapted }));
       setDifficultyVariant(target);
+      onRecordDifficulty?.({ passageTitle: passage.title, variant: target });
       setOpenTranslations({});
       setSelectedSentence(null);
       setActiveWord(null);

@@ -70,6 +70,10 @@ export interface ClassStudentMetric {
   quizzesCount: number;
   quizAccuracy: number | null;
   weakGrammarTop: string;
+  diffCet4Count: number;
+  diffCet6Count: number;
+  diffOriginalCount: number;
+  originalRatio: number | null;
   updatedAt: string;
 }
 
@@ -279,7 +283,9 @@ export async function fetchClassAnalyticsForTeacher(): Promise<ClassStudentMetri
       .limit(300),
     supabase
       .from('learning_records')
-      .select('user_id, sentences_count, vocab_count, imitations_count, quizzes_count, quiz_accuracy, weak_grammar_top, updated_at')
+      .select(
+        'user_id, sentences_count, vocab_count, imitations_count, quizzes_count, quiz_accuracy, weak_grammar_top, records_json, updated_at'
+      )
       .limit(300),
   ]);
 
@@ -288,6 +294,14 @@ export async function fetchClassAnalyticsForTeacher(): Promise<ClassStudentMetri
 
   return (profiles || []).map((p) => {
     const r = recMap.get(String(p.id));
+    const recordsJson = (r?.records_json || {}) as Partial<LearningRecords>;
+    const diffLogs = Array.isArray(recordsJson.difficultyLogs) ? recordsJson.difficultyLogs : [];
+    const diffCet4Count = diffLogs.filter((d) => d.variant === 'b1').length;
+    const diffCet6Count = diffLogs.filter((d) => d.variant === 'b2').length;
+    const diffOriginalCount = diffLogs.filter((d) => d.variant === 'original').length;
+    const diffTotal = diffCet4Count + diffCet6Count + diffOriginalCount;
+    const originalRatio = diffTotal > 0 ? Math.round((diffOriginalCount / diffTotal) * 100) : null;
+
     return {
       userId: String(p.id),
       name: String(p.name || '未填姓名'),
@@ -300,6 +314,10 @@ export async function fetchClassAnalyticsForTeacher(): Promise<ClassStudentMetri
       quizzesCount: Number(r?.quizzes_count || 0),
       quizAccuracy: r?.quiz_accuracy !== null && r?.quiz_accuracy !== undefined ? Number(r.quiz_accuracy) : null,
       weakGrammarTop: String(r?.weak_grammar_top || '暂无'),
+      diffCet4Count,
+      diffCet6Count,
+      diffOriginalCount,
+      originalRatio,
       updatedAt: r?.updated_at ? new Date(String(r.updated_at)).toLocaleString('zh-CN') : '尚未活跃',
     };
   });

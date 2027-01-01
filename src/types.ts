@@ -250,10 +250,19 @@ export interface QuizRecordItem {
   createdAt: string;
 }
 
+export interface DifficultyRecordItem {
+  id: string;
+  passageTitle: string;
+  variant: DifficultyVariant; // 'b1' = 四级, 'b2' = 六级, 'original' = 原版
+  createdAt: string;
+  timestamp: number;
+}
+
 export interface LearningRecords {
   sentences: SentenceRecordItem[];
   imitations: ImitationRecordItem[];
   quizzes: QuizRecordItem[];
+  difficultyLogs?: DifficultyRecordItem[];
 }
 
 export interface ImitationFeedback {

@@ -201,6 +201,10 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
       '自测次数',
       '自测正确率(%)',
       '高频薄弱句型',
+      '四级阅读次数',
+      '六级阅读次数',
+      '原版阅读次数',
+      '原版占比(%)',
       '最近活跃时间',
     ];
     const rows = students.map((s) => [
@@ -214,6 +218,10 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
       s.quizzesCount,
       s.quizAccuracy ?? '',
       s.weakGrammarTop,
+      s.diffCet4Count,
+      s.diffCet6Count,
+      s.diffOriginalCount,
+      s.originalRatio ?? '',
       s.updatedAt,
     ]);
     const csvContent =
@@ -243,6 +251,22 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
     return Array.from(map.entries())
       .sort((a, b) => b[1] - a[1])
       .slice(0, 3);
+  }, [students]);
+
+  const classDiffStats = useMemo(() => {
+    const cet4 = students.reduce((sum, s) => sum + s.diffCet4Count, 0);
+    const cet6 = students.reduce((sum, s) => sum + s.diffCet6Count, 0);
+    const orig = students.reduce((sum, s) => sum + s.diffOriginalCount, 0);
+    const total = cet4 + cet6 + orig;
+    return {
+      cet4,
+      cet6,
+      orig,
+      total,
+      cet4Pct: total > 0 ? Math.round((cet4 / total) * 100) : 0,
+      cet6Pct: total > 0 ? Math.round((cet6 / total) * 100) : 0,
+      origPct: total > 0 ? Math.max(0, 100 - Math.round((cet4 / total) * 100) - Math.round((cet6 / total) * 100)) : 0,
+    };
   }, [students]);
 
   return (
@@ -619,6 +643,69 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
             </div>
           </div>
 
+          {/* Class Adaptive Difficulty Trajectory */}
+          <section className="rounded-xl border border-[#E3E2E0] bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-[#1A1C1A]">
+                  班级阶梯难度使用轨迹（四级 / 六级 / 原版）
+                </h2>
+                <p className="mt-0.5 text-[11.5px] text-[#8B716D]">
+                  追踪班级学生从阶梯支架向原版外刊自主爬坡的分布比例，可直接导出用于教研实证分析
+                </p>
+              </div>
+              <span className="font-mono-num text-xs text-[#8B716D]">
+                累计 {classDiffStats.total} 次阅读记录
+              </span>
+            </div>
+
+            {classDiffStats.total === 0 ? (
+              <p className="mt-3 text-xs text-[#8B716D]">
+                暂无班级阶梯难度记录；学生登录后在「阅读工作台」阅读或切换难度时将自动同步汇总。
+              </p>
+            ) : (
+              <div className="mt-3.5 space-y-3">
+                <div className="flex h-3 w-full overflow-hidden rounded-full bg-[#EFEEEB]">
+                  {classDiffStats.cet4Pct > 0 && (
+                    <div
+                      style={{ width: `${classDiffStats.cet4Pct}%` }}
+                      className="bg-[#D97706]"
+                      title={`四级 ${classDiffStats.cet4} 次 (${classDiffStats.cet4Pct}%)`}
+                    />
+                  )}
+                  {classDiffStats.cet6Pct > 0 && (
+                    <div
+                      style={{ width: `${classDiffStats.cet6Pct}%` }}
+                      className="bg-[#436654]"
+                      title={`六级 ${classDiffStats.cet6} 次 (${classDiffStats.cet6Pct}%)`}
+                    />
+                  )}
+                  {classDiffStats.origPct > 0 && (
+                    <div
+                      style={{ width: `${classDiffStats.origPct}%` }}
+                      className="bg-[#872016]"
+                      title={`原版 ${classDiffStats.orig} 次 (${classDiffStats.origPct}%)`}
+                    />
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-6 text-xs">
+                  <span className="inline-flex items-center gap-1.5 text-[#58413E]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#D97706]" />
+                    四级：<strong className="font-mono-num text-[#1A1C1A]">{classDiffStats.cet4}</strong> 次（{classDiffStats.cet4Pct}%）
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[#58413E]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#436654]" />
+                    六级：<strong className="font-mono-num text-[#1A1C1A]">{classDiffStats.cet6}</strong> 次（{classDiffStats.cet6Pct}%）
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[#58413E]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#872016]" />
+                    原版：<strong className="font-mono-num text-[#1A1C1A]">{classDiffStats.orig}</strong> 次（{classDiffStats.origPct}%）
+                  </span>
+                </div>
+              </div>
+            )}
+          </section>
+
           {/* Student Table */}
           <section className="rounded-xl border border-[#E3E2E0] bg-white p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -651,6 +738,7 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                       <th className="py-2 pr-3">生词</th>
                       <th className="py-2 pr-3">仿写</th>
                       <th className="py-2 pr-3">自测正确率</th>
+                      <th className="py-2 pr-3">阶梯阅读（四/六/原）</th>
                       <th className="py-2 pr-3">薄弱句型</th>
                       <th className="py-2">最近活跃</th>
                     </tr>
@@ -670,6 +758,21 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                         <td className="font-mono-num py-2.5 pr-3">{s.imitationsCount}</td>
                         <td className="font-mono-num py-2.5 pr-3">
                           {s.quizAccuracy !== null ? `${s.quizAccuracy}%` : '—'}
+                        </td>
+                        <td className="font-mono-num py-2.5 pr-3 text-[11.5px] text-[#58413E]">
+                          {s.diffCet4Count + s.diffCet6Count + s.diffOriginalCount > 0 ? (
+                            <span>
+                              {s.diffCet4Count} / {s.diffCet6Count} /{' '}
+                              <strong className="text-[#872016]">{s.diffOriginalCount}</strong>
+                              {s.originalRatio !== null && (
+                                <span className="ml-1 text-[10.5px] text-[#8B716D]">
+                                  (原{s.originalRatio}%)
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
                         </td>
                         <td className="py-2.5 pr-3 text-[#872016]">{s.weakGrammarTop}</td>
                         <td className="py-2.5 text-[11px] text-[#8B716D]">{s.updatedAt}</td>

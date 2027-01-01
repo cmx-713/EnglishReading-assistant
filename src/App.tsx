@@ -285,6 +285,38 @@ export function App() {
     }));
   };
 
+  const recordDifficultyUsage = (item: {
+    passageTitle: string;
+    variant: DifficultyVariant;
+  }) => {
+    const now = Date.now();
+    setRecords((prev) => {
+      const existing = prev.difficultyLogs || [];
+      const latest = existing[0];
+      if (
+        latest &&
+        latest.passageTitle === item.passageTitle &&
+        latest.variant === item.variant &&
+        now - latest.timestamp < 20_000
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        difficultyLogs: [
+          {
+            id: `df-${now}`,
+            passageTitle: item.passageTitle,
+            variant: item.variant,
+            createdAt: nowStr(),
+            timestamp: now,
+          },
+          ...existing,
+        ].slice(0, 200),
+      };
+    });
+  };
+
   const handleAddVocab = (entry: Omit<SavedVocabEntry, 'id' | 'addedAt'>) => {
     setVocabBook((prev) => {
       if (prev.some((v) => v.word.toLowerCase() === entry.word.toLowerCase())) {
@@ -791,6 +823,7 @@ export function App() {
               onBackToDiscovery={() => setAppMode('discovery')}
               onRecordSentence={recordSentenceAnalysis}
               onRecordQuiz={recordQuiz}
+              onRecordDifficulty={recordDifficultyUsage}
             />
           ) : appMode === 'vocab' ? (
             <VocabBookPage

@@ -63,6 +63,15 @@ export const LearningRecordsPage: React.FC<Props> = ({
   const quizAccuracy =
     totalQuizQ > 0 ? Math.round((totalQuizRight / totalQuizQ) * 100) : null;
 
+  const diffLogs = records.difficultyLogs || [];
+  const cet4Count = diffLogs.filter((d) => d.variant === 'b1').length;
+  const cet6Count = diffLogs.filter((d) => d.variant === 'b2').length;
+  const origCount = diffLogs.filter((d) => d.variant === 'original').length;
+  const diffTotal = cet4Count + cet6Count + origCount;
+  const cet4Pct = diffTotal > 0 ? Math.round((cet4Count / diffTotal) * 100) : 0;
+  const cet6Pct = diffTotal > 0 ? Math.round((cet6Count / diffTotal) * 100) : 0;
+  const origPct = diffTotal > 0 ? Math.max(0, 100 - cet4Pct - cet6Pct) : 0;
+
   const handleExportReport = () => {
     const today = new Date().toLocaleDateString('zh-CN');
     const lines: string[] = [
@@ -74,6 +83,11 @@ export const LearningRecordsPage: React.FC<Props> = ({
       `- 收藏高阶生词：**${vocabBook.length}** 词`,
       `- 完成句型仿写：**${records.imitations.length}** 句${avgImitationScore !== null ? `（平均分 ${avgImitationScore}）` : ''}`,
       `- 完成篇章自测：**${records.quizzes.length}** 次${quizAccuracy !== null ? `（总正确率 ${quizAccuracy}%）` : ''}`,
+      ...(diffTotal > 0
+        ? [
+            `- 阶梯阅读轨迹：四级 **${cet4Count}** 次（${cet4Pct}%） · 六级 **${cet6Count}** 次（${cet6Pct}%） · 原版 **${origCount}** 次（${origPct}%）`,
+          ]
+        : []),
       ``,
     ];
 
@@ -337,6 +351,89 @@ export const LearningRecordsPage: React.FC<Props> = ({
             <span className="text-xs text-[#8B716D]">共 {records.quizzes.length} 次</span>
           </div>
         </div>
+      </section>
+
+      {/* Adaptive Difficulty Climbing Trajectory */}
+      <section className="rounded-xl border border-[#E3E2E0] bg-white px-6 py-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-[#1A1C1A]">阶梯阅读爬坡轨迹</h2>
+          <span className="font-mono-num text-xs text-[#8B716D]">
+            共记录 {diffTotal} 次篇章阅读 / 难度切换
+          </span>
+        </div>
+
+        {diffTotal === 0 ? (
+          <p className="mt-3 text-xs text-[#8B716D]">
+            暂无难度切换记录；进入「阅读工作台」阅读或切换「四级 / 六级 / 原版」后将自动留痕。
+          </p>
+        ) : (
+          <div className="mt-3.5 space-y-3">
+            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#EFEEEB]">
+              {cet4Pct > 0 && (
+                <div
+                  style={{ width: `${cet4Pct}%` }}
+                  className="bg-[#D97706] transition-all"
+                  title={`四级 ${cet4Count} 次 (${cet4Pct}%)`}
+                />
+              )}
+              {cet6Pct > 0 && (
+                <div
+                  style={{ width: `${cet6Pct}%` }}
+                  className="bg-[#436654] transition-all"
+                  title={`六级 ${cet6Count} 次 (${cet6Pct}%)`}
+                />
+              )}
+              {origPct > 0 && (
+                <div
+                  style={{ width: `${origPct}%` }}
+                  className="bg-[#872016] transition-all"
+                  title={`原版 ${origCount} 次 (${origPct}%)`}
+                />
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-5 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-[#58413E]">
+                <span className="h-2 w-2 rounded-full bg-[#D97706]" />
+                四级：<strong className="font-mono-num text-[#1A1C1A]">{cet4Count}</strong> 次（{cet4Pct}%）
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[#58413E]">
+                <span className="h-2 w-2 rounded-full bg-[#436654]" />
+                六级：<strong className="font-mono-num text-[#1A1C1A]">{cet6Count}</strong> 次（{cet6Pct}%）
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[#58413E]">
+                <span className="h-2 w-2 rounded-full bg-[#872016]" />
+                原版：<strong className="font-mono-num text-[#1A1C1A]">{origCount}</strong> 次（{origPct}%）
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {diffLogs.slice(0, 6).map((item) => {
+                const label =
+                  item.variant === 'b1' ? '四级' : item.variant === 'b2' ? '六级' : '原版';
+                const badgeCls =
+                  item.variant === 'b1'
+                    ? 'bg-[#FEF3C7] text-[#92400E]'
+                    : item.variant === 'b2'
+                      ? 'bg-[#C2E9D3]/50 text-[#436654]'
+                      : 'bg-[#FCDBD6]/55 text-[#872016]';
+                return (
+                  <span
+                    key={item.id}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#E3E2E0] bg-[#FAF9F6] px-2.5 py-1 text-[11px] text-[#58413E]"
+                  >
+                    <span className="max-w-[160px] truncate font-english font-medium text-[#1A1C1A]">
+                      {item.passageTitle}
+                    </span>
+                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${badgeCls}`}>
+                      {label}
+                    </span>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Detailed Records Paper Sheet */}
