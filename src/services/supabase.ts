@@ -222,6 +222,8 @@ export function mapCloudRowToDiscoveryArticle(row: CloudArticleRow): DiscoveryAr
       id: row.id,
       title: row.title,
       titleZh: row.title_zh,
+      hookZh: row.hook_zh || row.summary_zh,
+      keyExpressions: Array.isArray(row.key_expressions) ? row.key_expressions : [],
       rawText: row.raw_text,
       summaryZh: row.summary_zh,
       logicFlow: paragraphs.map((p, i) => `第 ${i + 1} 段 · ${p.roleLabel}`),

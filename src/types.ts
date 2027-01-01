@@ -175,6 +175,8 @@ export interface PassageAnalysis {
   id?: string;
   title: string;
   titleZh?: string;
+  hookZh?: string;
+  keyExpressions?: string[];
   rawText: string;
   summaryZh: string;
   logicFlow: string[];

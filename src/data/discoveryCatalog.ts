@@ -147,6 +147,8 @@ function makeCatalogArticle(spec: {
       id: spec.id,
       title: spec.title,
       titleZh: spec.titleZh,
+      hookZh: spec.hookZh,
+      keyExpressions: spec.keyExpressions,
       rawText,
       summaryZh: spec.summaryZh,
       logicFlow: spec.original.map((p, i) => `第 ${i + 1} 段 · ${p.roleLabel}：${p.gistZh}`),

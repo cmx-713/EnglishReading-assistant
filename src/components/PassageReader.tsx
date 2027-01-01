@@ -1004,8 +1004,8 @@ export const PassageReader: React.FC<Props> = ({
                     {(
                       [
                         { id: 'original' as const, label: '原版' },
-                        { id: 'b2' as const, label: '四级 B2' },
-                        { id: 'b1' as const, label: '基础支架 B1' },
+                        { id: 'b2' as const, label: '四级' },
+                        { id: 'b1' as const, label: '基础（高中）' },
                       ]
                     ).map((opt) => {
                       const active = difficultyVariant === opt.id;
@@ -1076,6 +1076,37 @@ export const PassageReader: React.FC<Props> = ({
                   {adaptError}
                 </div>
               )}
+
+              {/* Pre-Reading Guiding Question & Key High-Score Expressions */}
+              {(passage.hookZh || (passage.keyExpressions && passage.keyExpressions.length > 0)) && (
+                <div className="mt-4 space-y-2.5 rounded-xl border border-[#E3E2E0]/90 bg-[#FAF9F6] px-4 py-3.5">
+                  {passage.hookZh && (
+                    <div className="flex items-start gap-2.5">
+                      <span className="mt-0.5 shrink-0 rounded-full bg-[#872016] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                        带着问题读
+                      </span>
+                      <p className="text-[13.5px] leading-relaxed text-[#1A1C1A]">
+                        {passage.hookZh}
+                      </p>
+                    </div>
+                  )}
+                  {passage.keyExpressions && passage.keyExpressions.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <span className="text-[11.5px] font-medium text-[#8B716D]">
+                        本篇高分表达
+                      </span>
+                      {passage.keyExpressions.map((expr, idx) => (
+                        <span
+                          key={idx}
+                          className="font-english rounded-full bg-white px-2.5 py-0.5 text-[12px] font-medium text-[#436654] ring-1 ring-[#436654]/25"
+                        >
+                          {expr}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </header>
 
             <div className="space-y-6">
@@ -1089,7 +1120,7 @@ export const PassageReader: React.FC<Props> = ({
                 return (
                   <div key={para.index} className="group">
                     <p
-                      className={`font-english text-[#1A1C1A] ${
+                      className={`font-english font-medium text-[#14181F] ${
                         fontSize === 'lg'
                           ? 'text-[19px] leading-[2.05]'
                           : 'text-[17px] leading-[1.95]'

@@ -34,6 +34,12 @@ interface Props {
   onJumpToSingleSentence: () => void;
 }
 
+function formatLevelLabel(level: CefrLevel): string {
+  if (level === 'B1' || level === 'A2' || level === 'A1') return '基础';
+  if (level === 'B2') return '四级';
+  return '六级/考研';
+}
+
 export const DiscoveryHall: React.FC<Props> = ({
   articles,
   records,
@@ -173,9 +179,9 @@ export const DiscoveryHall: React.FC<Props> = ({
               <span className="font-medium text-[#58413E]">目标阅读梯度：</span>
               {(
                 [
-                  { id: 'B1' as const, label: 'B1 基础支架（大一友好）' },
-                  { id: 'B2' as const, label: 'B2 四级标准（大二主流）' },
-                  { id: 'C1' as const, label: 'C1 拔高原版（六级/考研）' },
+                  { id: 'B1' as const, label: '基础（高中/大一）' },
+                  { id: 'B2' as const, label: '四级（大二主流）' },
+                  { id: 'C1' as const, label: '六级/考研（原版拔高）' },
                 ]
               ).map((lv) => (
                 <button
@@ -233,8 +239,8 @@ export const DiscoveryHall: React.FC<Props> = ({
                           {domain.shortLabel}
                         </span>
                       )}
-                      <span className="font-mono-num rounded-md border border-[#E3E2E0] bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-[#58413E]">
-                        {article.cefrLevel}
+                      <span className="rounded-md border border-[#E3E2E0] bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-[#58413E]">
+                        {formatLevelLabel(article.cefrLevel)}
                       </span>
                     </div>
                     {article.isPinned && (
@@ -293,9 +299,9 @@ export const DiscoveryHall: React.FC<Props> = ({
             {(
               [
                 { id: 'ALL', label: '全部难度' },
-                { id: 'B1', label: '大一 B1' },
-                { id: 'B2', label: '大二 B2' },
-                { id: 'C1', label: '拔高 C1' },
+                { id: 'B1', label: '基础' },
+                { id: 'B2', label: '四级' },
+                { id: 'C1', label: '六级/考研' },
               ] as const
             ).map((lv) => (
               <button
@@ -393,8 +399,8 @@ export const DiscoveryHall: React.FC<Props> = ({
                           {domain.shortLabel}
                         </span>
                       )}
-                      <span className="font-mono-num rounded-md border border-[#E3E2E0] px-1.5 py-0.5 text-[10.5px] font-medium text-[#58413E]">
-                        {article.cefrLevel}
+                      <span className="rounded-md border border-[#E3E2E0] px-1.5 py-0.5 text-[10.5px] font-medium text-[#58413E]">
+                        {formatLevelLabel(article.cefrLevel)}
                       </span>
                     </div>
                     {article.isPinned && (
