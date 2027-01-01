@@ -35,9 +35,9 @@ interface Props {
 }
 
 function formatLevelLabel(level: CefrLevel): string {
-  if (level === 'B1' || level === 'A2' || level === 'A1') return '基础';
-  if (level === 'B2') return '四级';
-  return '六级/考研';
+  if (level === 'B1' || level === 'A2' || level === 'A1') return '四级';
+  if (level === 'B2') return '六级';
+  return '原版';
 }
 
 export const DiscoveryHall: React.FC<Props> = ({
@@ -155,9 +155,9 @@ export const DiscoveryHall: React.FC<Props> = ({
               <span className="font-medium text-[#58413E]">目标阅读梯度：</span>
               {(
                 [
-                  { id: 'B1' as const, label: '基础（高中/大一）' },
-                  { id: 'B2' as const, label: '四级（大二主流）' },
-                  { id: 'C1' as const, label: '六级/考研（原版拔高）' },
+                  { id: 'B1' as const, label: '四级' },
+                  { id: 'B2' as const, label: '六级' },
+                  { id: 'C1' as const, label: '原版（考研/拔高）' },
                 ]
               ).map((lv) => (
                 <button
@@ -288,9 +288,9 @@ export const DiscoveryHall: React.FC<Props> = ({
           {(
             [
               { id: 'ALL', label: '全部难度' },
-              { id: 'B1', label: '基础' },
-              { id: 'B2', label: '四级' },
-              { id: 'C1', label: '六级/考研' },
+              { id: 'B1', label: '四级' },
+              { id: 'B2', label: '六级' },
+              { id: 'C1', label: '原版' },
             ] as const
           ).map((lv) => (
             <button

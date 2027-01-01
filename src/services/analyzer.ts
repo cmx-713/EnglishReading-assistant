@@ -1227,8 +1227,8 @@ export function buildParagraphsFromTexts(
 }
 
 /**
- * AI 一键阶梯难度自适应（原版 ↔ 四级标准 B2 ↔ 基础支架 B1）
- * 优先命中文章内置的分级支架版本（0ms 秒切），未内置时通过安全后端 /api/ai 或自定义 Key 实时改写
+ * AI 一键阶梯难度自适应（四级 ↔ 六级 ↔ 原版）
+ * 优先命中文章内置的分级版本（0ms 秒切），未内置时通过安全后端 /api/ai 或自定义 Key 实时改写
  */
 export async function adaptPassageDifficulty(
   passage: PassageAnalysis,
@@ -1242,7 +1242,7 @@ export async function adaptPassageDifficulty(
 
   if (!hasAvailableAI(config)) {
     throw new Error(
-      '当前为自定义导入文章且未连接在线模型：请点击左下角「模型配置」接入 API，或在导览大厅体验已内置 B1/B2/原版三级支架的精选文章。'
+      '当前为自定义导入文章且未连接在线模型：请点击左下角「模型配置」接入 API，或在主题导览体验已内置四级/六级/原版三级版本的精选文章。'
     );
   }
 
@@ -1253,12 +1253,12 @@ export async function adaptPassageDifficulty(
 
   const levelGuide =
     targetLevel === 'b1'
-      ? '大学英语基础支架级（CEFR B1，大一友好）：拆分长从句为清晰短句，替换低频学术词为高频基础词，保留原观点与事实。'
-      : '大学英语四级标准级（CEFR B2，大二主流）：简化生僻 C1/C2 词与晦涩倒装，保留常见从句与流畅书面语感。';
+      ? '大学英语四级难度：拆分多层复杂从句为清晰句子，替换超纲低频词为四级核心高频词，保留全部原观点与事实。'
+      : '大学英语六级难度：保留常见从句与六级核心学术词汇，适度简化极生僻表达与晦涩倒装，保持地道书面语感。';
 
   const directPrompt = `你是大学英语分级阅读改写专家。请将输入的英文文章逐段改写为【${levelGuide}】，保持相同段落数与顺序，严格返回 JSON：
 {
-  "noteZh": "一句话概括支架调整策略",
+  "noteZh": "一句话概括本次难度调整策略",
   "paragraphs": [{ "text": "改写后英文段落", "translationZh": "对应中文译文" }]
 }`;
 
@@ -1283,8 +1283,8 @@ export async function adaptPassageDifficulty(
     noteZh:
       parsed.noteZh ||
       (targetLevel === 'b1'
-        ? '已切换为基础支架版 (B1)：拆分多层长难从句并替换为大一高频词。'
-        : '已切换为四级标准版 (B2)：适度简化低频学术词，保留地道书面表达。'),
+        ? '四级难度版：已拆分多层长难从句并替换为四级核心高频词。'
+        : '六级难度版：已适度简化超纲低频词，保留六级地道书面表达。'),
     paragraphs: buildParagraphsFromTexts(parsed.paragraphs, targetLevel),
   };
 }

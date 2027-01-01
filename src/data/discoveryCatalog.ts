@@ -208,7 +208,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '重拾有意义的对话并不需要彻底抛弃科技。相反，那些在用餐或小组讨论时有意识设定“无设备时段”的学生常常发现，从容不迫的倾听不仅能加深彼此信任，也能滋养独立思考。',
       },
     ],
-    b2Note: '四级标准版 (B2)：适度简化句首分词与长修饰链，保留核心书面词汇与清晰逻辑。',
+    b2Note: '六级难度版：适度简化句首分词与长修饰链，保留核心书面词汇与清晰逻辑。',
     b2: [
       {
         roleLabel: '现象切入',
@@ -229,7 +229,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '改善沟通并不需要放弃数字工具。相反，在用餐或课堂讨论时设定无手机时段的学生常常会发现，平静的倾听能建立更牢固的信任和更清晰的思考。',
       },
     ],
-    b1Note: '基础支架版 (B1)：拆分为大一友好短句（12–16 词/句），替换低频词，保留全部观点。',
+    b1Note: '四级难度版：拆分为大一友好短句（12–16 词/句），替换低频词，保留全部观点。',
     b1: [
       {
         roleLabel: '现象切入',
@@ -284,7 +284,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '通过与国际伙伴共享月球样品与科学载荷，中国航天计划证明了国家抱负与全球合作并非互斥。最崇高的探索提醒着全人类：当好奇心以责任感为指引，我们能够走得更远。',
       },
     ],
-    b2Note: '四级标准版 (B2)：简化复杂定语从句与插入语，突出航天术语与核心四级搭配。',
+    b2Note: '六级难度版：简化复杂定语从句与插入语，突出航天术语与核心四级搭配。',
     b2: [
       {
         roleLabel: '文化引入',
@@ -305,7 +305,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '通过与全球伙伴共享月球样品和科研工具，中国展示了国家进步与国际合作可以携手并进。真正的太空探索表明，当科学服务于全人类时，我们能抵达多么遥远的地方。',
       },
     ],
-    b1Note: '基础支架版 (B1)：短句化表达，降低专业术语密度，方便大一学生流畅朗读与复述。',
+    b1Note: '四级难度版：短句化表达，降低专业术语密度，方便大一学生流畅朗读与复述。',
     b1: [
       {
         roleLabel: '文化引入',
@@ -360,7 +360,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '因此，全新起点并不是九月里某一个轰轰烈烈的清晨，而是一种无论何时受挫都能随时重启的弹性心态。当学生把注意力从“追求完美”转向“坚持到场”，大学就会成为稳步探索自我的广阔天地。',
       },
     ],
-    b2Note: '四级标准版 (B2)：保留清晰过渡逻辑与高频动词搭配，适合作为大一下学期过渡精读。',
+    b2Note: '六级难度版：保留清晰过渡逻辑与高频动词搭配，适合作为大一下学期过渡精读。',
     b2: [
       {
         roleLabel: '校园现象',
@@ -381,7 +381,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '所以，全新起点不仅仅是九月里令人兴奋的一天，更是一种在你落后时帮你重新开始的平和心态。当学生更看重持续努力而非完美时，大学就会变成一段收获满满的旅程。',
       },
     ],
-    b1Note: '基础支架版 (B1)：简短明快的大一入门句型，零生僻词压力。',
+    b1Note: '四级难度版：简短明快的大一入门句型，零生僻词压力。',
     b1: [
       {
         roleLabel: '校园现象',
@@ -436,7 +436,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '前瞻性的大学不再将科学与人文视为对立阵营，而是日益将其视为互补的视角。那些兼具技术熟练度与伦理反思力的毕业生，最有可能引领创新走向增进人类福祉的方向。',
       },
     ],
-    b2Note: '四级标准版 (B2)：保留清晰对比论证（while / rather than），适合大二四级备考精读。',
+    b2Note: '六级难度版：保留清晰对比论证（while / rather than），适合大二四级备考精读。',
     b2: [
       {
         roleLabel: '现实争议',
@@ -457,7 +457,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '现代大学不再把科学与人文看作对立面，而是把它们视为伙伴。同时掌握数字技能与伦理思考的学生，将有能力明智地运用科技。',
       },
     ],
-    b1Note: '基础支架版 (B1)：简明句式呈现“科技 vs 人文”双向观点，便于课堂口语讨论借鉴。',
+    b1Note: '四级难度版：简明句式呈现“科技 vs 人文”双向观点，便于课堂口语讨论借鉴。',
     b1: [
       {
         roleLabel: '现实争议',
@@ -512,7 +512,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '对于即将步入瞬息万变经济环境的大学生而言，涵养工匠精神远在毕业之前就开始了。以真诚的用心对待一份实验报告、一次小组展示或一次志愿值守，能建立起任何薪水本身都无法买到的内在满足感。',
       },
     ],
-    b2Note: '四级标准版 (B2)：保留核心词 craftsmanship / prestige / civic contribution 的自然语境。',
+    b2Note: '六级难度版：保留核心词 craftsmanship / prestige / civic contribution 的自然语境。',
     b2: [
       {
         roleLabel: '现象对比',
@@ -533,7 +533,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '大学生不必等到毕业才去践行工匠精神。认真完成一份实验报告、一次小组项目或志愿服务，能带来单靠金钱无法提供的深层自豪感。',
       },
     ],
-    b1Note: '基础支架版 (B1)：用日常易懂短句讲清“劳动尊严与工匠精神”，适合口语复述。',
+    b1Note: '四级难度版：用日常易懂短句讲清“劳动尊严与工匠精神”，适合口语复述。',
     b1: [
       {
         roleLabel: '现象对比',
@@ -588,7 +588,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '归根结底，跨越地理边界最深厚的馈赠并非在护照上集齐印章，而是打破自己习以为常的固有预设。怀着好奇与尊重去观察陌生的生活方式，旅行者归来时，也会拥有一双更能发现故乡隐秘之美的敏锐眼睛。',
       },
     ],
-    b2Note: '四级标准版 (B2)：保留清晰段落对比与跨文化高频表达。',
+    b2Note: '六级难度版：保留清晰段落对比与跨文化高频表达。',
     b2: [
       {
         roleLabel: '旅行反思',
@@ -609,7 +609,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '说到底，旅行最好的礼物不是收集票根，而是打开眼界。当我们怀着尊重观察不同的生活方式时，也会学会发现自己家乡沉静的美。',
       },
     ],
-    b1Note: '基础支架版 (B1)：轻松流畅的旅行话题短句，适合口语与写作模仿。',
+    b1Note: '四级难度版：轻松流畅的旅行话题短句，适合口语与写作模仿。',
     b1: [
       {
         roleLabel: '旅行反思',
@@ -664,7 +664,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '从武汉到深圳，海绵生态廊道的成功折射出生态思维的深层转向：持久的韧性并非来自筑起更厚的高墙去征服自然，而是来自设计出能够与自然循环同频呼吸的人类栖居地。',
       },
     ],
-    b2Note: '四级标准版 (B2)：保留 sponge city 与生态词汇，拆解高难度 C1 复合句。',
+    b2Note: '六级难度版：保留 sponge city 与生态词汇，拆解高难度 C1 复合句。',
     b2: [
       {
         roleLabel: '城市痛点',
@@ -685,7 +685,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '武汉、深圳等地的项目给我们上了重要一课：真正的城市韧性不是来自用水泥墙对抗自然，而是来自建设与自然循环协同共生的城市。',
       },
     ],
-    b1Note: '基础支架版 (B1)：用简洁直观的短句讲清“海绵城市”原理，零专业阅读障碍。',
+    b1Note: '四级难度版：用简洁直观的短句讲清“海绵城市”原理，零专业阅读障碍。',
     b1: [
       {
         roleLabel: '城市痛点',
@@ -740,7 +740,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '当这些作品亮相国际设计展与线上商店，它们生动诠释了新时代的商业成功如何让商业收益与文化传承同向而行——邀请全球受众通过自己真心爱用的日常好物，自然地感受中国美学。',
       },
     ],
-    b2Note: '四级标准版 (B2)：保留清晰因果与创业主题表达，适合大二跨专业拓展精读。',
+    b2Note: '六级难度版：保留清晰因果与创业主题表达，适合大二跨专业拓展精读。',
     b2: [
       {
         roleLabel: '新潮现象',
@@ -761,7 +761,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
         translationZh: '当这些创意好物进入国际市场时，它们表明现代商业完全可以在稳健成长的同时守护文化。世界各地的人们通过实用的日常好物，自然地欣赏到中国美学。',
       },
     ],
-    b1Note: '基础支架版 (B1)：简单清晰的短句结构，非常适合作为“用英语讲好中国故事”口语素材。',
+    b1Note: '四级难度版：简单清晰的短句结构，非常适合作为“用英语讲好中国故事”口语素材。',
     b1: [
       {
         roleLabel: '新潮现象',

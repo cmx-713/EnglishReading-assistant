@@ -1021,9 +1021,9 @@ export const PassageReader: React.FC<Props> = ({
                   <div className="inline-flex rounded-lg bg-[#EFEEEB] p-0.5 text-[11.5px]">
                     {(
                       [
+                        { id: 'b1' as const, label: '四级' },
+                        { id: 'b2' as const, label: '六级' },
                         { id: 'original' as const, label: '原版' },
-                        { id: 'b2' as const, label: '四级' },
-                        { id: 'b1' as const, label: '基础（高中）' },
                       ]
                     ).map((opt) => {
                       const active = difficultyVariant === opt.id;
