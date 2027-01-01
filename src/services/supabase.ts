@@ -74,6 +74,7 @@ export interface ClassStudentMetric {
   diffCet6Count: number;
   diffOriginalCount: number;
   originalRatio: number | null;
+  topVocabWords: Array<{ word: string; meaning: string }>;
   updatedAt: string;
 }
 
@@ -284,7 +285,7 @@ export async function fetchClassAnalyticsForTeacher(): Promise<ClassStudentMetri
     supabase
       .from('learning_records')
       .select(
-        'user_id, sentences_count, vocab_count, imitations_count, quizzes_count, quiz_accuracy, weak_grammar_top, records_json, updated_at'
+        'user_id, sentences_count, vocab_count, imitations_count, quizzes_count, quiz_accuracy, weak_grammar_top, records_json, vocab_json, updated_at'
       )
       .limit(300),
   ]);
@@ -295,12 +296,20 @@ export async function fetchClassAnalyticsForTeacher(): Promise<ClassStudentMetri
   return (profiles || []).map((p) => {
     const r = recMap.get(String(p.id));
     const recordsJson = (r?.records_json || {}) as Partial<LearningRecords>;
+    const vocabJson = Array.isArray(r?.vocab_json) ? (r.vocab_json as SavedVocabEntry[]) : [];
     const diffLogs = Array.isArray(recordsJson.difficultyLogs) ? recordsJson.difficultyLogs : [];
     const diffCet4Count = diffLogs.filter((d) => d.variant === 'b1').length;
     const diffCet6Count = diffLogs.filter((d) => d.variant === 'b2').length;
     const diffOriginalCount = diffLogs.filter((d) => d.variant === 'original').length;
     const diffTotal = diffCet4Count + diffCet6Count + diffOriginalCount;
     const originalRatio = diffTotal > 0 ? Math.round((diffOriginalCount / diffTotal) * 100) : null;
+    const topVocabWords = vocabJson
+      .filter((v) => v && typeof v.word === 'string' && v.word.trim())
+      .slice(0, 40)
+      .map((v) => ({
+        word: v.word.trim().toLowerCase(),
+        meaning: String(v.meaning || '').trim(),
+      }));
 
     return {
       userId: String(p.id),
@@ -318,6 +327,7 @@ export async function fetchClassAnalyticsForTeacher(): Promise<ClassStudentMetri
       diffCet6Count,
       diffOriginalCount,
       originalRatio,
+      topVocabWords,
       updatedAt: r?.updated_at ? new Date(String(r.updated_at)).toLocaleString('zh-CN') : '尚未活跃',
     };
   });

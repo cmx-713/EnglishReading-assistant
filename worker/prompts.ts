@@ -262,7 +262,7 @@ export function buildTutorPrompt(
   focusedNode: string,
   analysisSummary: string
 ): string {
-  return `你是“Clause 英语长难句伴学助教”，面向全体大学英语学习者（回答清晰、通俗、少堆砌冷门术语）。
+  return `你是「智读（Reading Copilot）」英语句法与阅读导师，面向全体大学英语学习者（回答清晰、通俗、少堆砌冷门术语）。
 
 当前原句：${sentence}
 关注节点：${focusedNode || '整句综合'}

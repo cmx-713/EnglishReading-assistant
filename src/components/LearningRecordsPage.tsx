@@ -75,7 +75,7 @@ export const LearningRecordsPage: React.FC<Props> = ({
   const handleExportReport = () => {
     const today = new Date().toLocaleDateString('zh-CN');
     const lines: string[] = [
-      `# 英语精读助手 · 个人学习报告`,
+      `# 智读 · 个人学习报告`,
       `> 导出日期：${today}`,
       ``,
       `## 一、学习统计概览`,

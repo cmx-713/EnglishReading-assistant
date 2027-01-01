@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  ClipboardList,
+  Copy,
   Download,
   ExternalLink,
   Loader2,
   Pin,
   PlusCircle,
+  Printer,
   RefreshCw,
   ShieldCheck,
   Users,
@@ -37,6 +41,7 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
   // Class analytics state
   const [students, setStudents] = useState<ClassStudentMetric[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
+  const [copiedBrief, setCopiedBrief] = useState(false);
 
   // Manual article form
   const [mTitle, setMTitle] = useState('');
@@ -268,6 +273,107 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
       origPct: total > 0 ? Math.max(0, 100 - Math.round((cet4 / total) * 100) - Math.round((cet6 / total) * 100)) : 0,
     };
   }, [students]);
+
+  const classTopVocab = useMemo(() => {
+    const map = new Map<string, { word: string; meaning: string; count: number }>();
+    students.forEach((s) => {
+      const seenInStudent = new Set<string>();
+      (s.topVocabWords || []).forEach((v) => {
+        const key = v.word.toLowerCase();
+        if (!key || seenInStudent.has(key)) return;
+        seenInStudent.add(key);
+        const prev = map.get(key);
+        if (prev) {
+          prev.count += 1;
+          if (!prev.meaning && v.meaning) prev.meaning = v.meaning;
+        } else {
+          map.set(key, { word: key, meaning: v.meaning, count: 1 });
+        }
+      });
+    });
+    return Array.from(map.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+  }, [students]);
+
+  const classDifficultyAdvice = useMemo(() => {
+    if (classDiffStats.total === 0) {
+      return '待收集本周学生阅读记录后自动生成分层建议。';
+    }
+    if (classDiffStats.cet4Pct >= 50) {
+      return '半数以上阅读集中在「四级」档，建议课前先用 2 分钟梳理核心长难句主干，再引导过渡到六级/原版。';
+    }
+    if (classDiffStats.origPct >= 45) {
+      return '近半数阅读已直读「原版」，班级整体接受度较高，课前可直接聚焦高阶表达与语篇逻辑迁移。';
+    }
+    return '班级在四级、六级与原版间呈阶梯分布，建议课前点拨共性卡壳句型，兼顾基础巩固与拔高拓展。';
+  }, [classDiffStats]);
+
+  const buildBriefText = () => {
+    const today = new Date().toLocaleDateString('zh-CN');
+    const pinnedTitle = publishedArticles.find((a) => a.is_pinned)?.title || '本周单元拓展外刊';
+    const grammarText =
+      classWeakTop.length > 0
+        ? classWeakTop.map(([k, n], i) => `${i + 1}. ${k}（${n} 人高频卡壳）`).join('\n')
+        : '暂无高频卡壳句型记录';
+    const vocabText =
+      classTopVocab.length > 0
+        ? classTopVocab
+            .map(
+              (v, i) =>
+                `${i + 1}. ${v.word}${v.meaning ? ` — ${v.meaning}` : ''}（${v.count} 人收藏）`
+            )
+            .join('\n')
+        : '暂无高频生词收藏记录';
+
+    return [
+      `【智读 · 课前 5 分钟精准讲评单】`,
+      `生成日期：${today} ｜ 参考篇目：${pinnedTitle} ｜ 覆盖学生：${students.length} 人`,
+      ``,
+      `一、阶梯阅读爬坡分布（1 分钟学情通报）`,
+      `- 四级：${classDiffStats.cet4} 次（${classDiffStats.cet4Pct}%） ｜ 六级：${classDiffStats.cet6} 次（${classDiffStats.cet6Pct}%） ｜ 原版：${classDiffStats.orig} 次（${classDiffStats.origPct}%）`,
+      `- 教学建议：${classDifficultyAdvice}`,
+      ``,
+      `二、高频卡壳句型 Top 3（2 分钟精准精讲）`,
+      grammarText,
+      ``,
+      `三、高频收藏生词 Top 5（2 分钟词块点拨）`,
+      vocabText,
+    ].join('\n');
+  };
+
+  const handleCopyBrief = async () => {
+    await navigator.clipboard.writeText(buildBriefText());
+    setCopiedBrief(true);
+    setTimeout(() => setCopiedBrief(false), 2000);
+  };
+
+  const handlePrintBrief = () => {
+    const text = buildBriefText();
+    const win = window.open('', '_blank', 'width=820,height=720');
+    if (!win) return;
+    const escaped = text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    win.document.write(`<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>智读 · 课前 5 分钟精准讲评单</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: #1A1C1A; padding: 36px 42px; line-height: 1.75; }
+    pre { white-space: pre-wrap; font-family: inherit; font-size: 14px; background: #FAF9F6; border: 1px solid #E3E2E0; border-radius: 12px; padding: 24px 28px; }
+    @media print { body { padding: 12px; } pre { border: none; background: #fff; } }
+  </style>
+</head>
+<body>
+  <pre>${escaped}</pre>
+  <script>window.onload = function () { window.print(); };</script>
+</body>
+</html>`);
+    win.document.close();
+  };
 
   return (
     <div className="space-y-6">
@@ -704,6 +810,123 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                 </div>
               </div>
             )}
+          </section>
+
+          {/* Pre-Class 5-Minute Precision Briefing Sheet */}
+          <section className="rounded-xl border border-[#872016]/25 bg-[#FAF9F6] p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E2E0] pb-3.5">
+              <div className="flex items-center gap-2">
+                <ClipboardList className="h-4 w-4 text-[#872016]" />
+                <div>
+                  <h2 className="text-sm font-semibold text-[#1A1C1A]">课前 5 分钟精准讲评单</h2>
+                  <p className="mt-0.5 text-[11.5px] text-[#8B716D]">
+                    自动汇总全班阶梯爬坡比例、高频卡壳句型与高频生词，支持一键复制或打印带进课堂
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyBrief}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-white px-3 py-1.5 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#EFEEEB]"
+                >
+                  {copiedBrief ? (
+                    <Check className="h-3.5 w-3.5 text-[#436654]" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 text-[#872016]" />
+                  )}
+                  {copiedBrief ? '已复制讲评单' : '一键复制'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintBrief}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#6E1810]"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  打印 / 投影
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              {/* 1. Difficulty climbing summary */}
+              <div className="rounded-lg border border-[#E3E2E0] bg-white p-3.5">
+                <div className="text-xs font-semibold text-[#1A1C1A]">
+                  1. 阶梯爬坡分布（1 分钟）
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2 text-[11.5px]">
+                  <span className="rounded bg-[#FEF3C7] px-2 py-0.5 font-medium text-[#92400E]">
+                    四级 {classDiffStats.cet4Pct}%
+                  </span>
+                  <span className="rounded bg-[#C2E9D3]/50 px-2 py-0.5 font-medium text-[#436654]">
+                    六级 {classDiffStats.cet6Pct}%
+                  </span>
+                  <span className="rounded bg-[#FCDBD6]/55 px-2 py-0.5 font-medium text-[#872016]">
+                    原版 {classDiffStats.origPct}%
+                  </span>
+                </div>
+                <p className="mt-2.5 text-[11.5px] leading-relaxed text-[#58413E]">
+                  {classDifficultyAdvice}
+                </p>
+              </div>
+
+              {/* 2. Top weak grammar patterns */}
+              <div className="rounded-lg border border-[#E3E2E0] bg-white p-3.5">
+                <div className="text-xs font-semibold text-[#1A1C1A]">
+                  2. 高频卡壳句型 Top 3（2 分钟）
+                </div>
+                {classWeakTop.length === 0 ? (
+                  <p className="mt-2.5 text-[11.5px] text-[#8B716D]">
+                    暂无班级薄弱句型汇总数据。
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-1.5 text-xs">
+                    {classWeakTop.map(([pattern, count], idx) => (
+                      <li key={pattern} className="flex items-center justify-between gap-2">
+                        <span className="truncate font-medium text-[#1A1C1A]">
+                          {idx + 1}. {pattern}
+                        </span>
+                        <span className="font-mono-num shrink-0 rounded bg-[#FCDBD6]/50 px-1.5 py-0.5 text-[10.5px] text-[#872016]">
+                          {count} 人
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* 3. Top collected vocab */}
+              <div className="rounded-lg border border-[#E3E2E0] bg-white p-3.5">
+                <div className="text-xs font-semibold text-[#1A1C1A]">
+                  3. 高频收藏生词 Top 5（2 分钟）
+                </div>
+                {classTopVocab.length === 0 ? (
+                  <p className="mt-2.5 text-[11.5px] text-[#8B716D]">
+                    暂无班级高频生词汇总数据。
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-1.5 text-xs">
+                    {classTopVocab.map((item) => (
+                      <li key={item.word} className="flex items-baseline justify-between gap-2">
+                        <div className="min-w-0 truncate">
+                          <span className="font-english font-semibold text-[#1A1C1A]">
+                            {item.word}
+                          </span>
+                          {item.meaning && (
+                            <span className="ml-1.5 text-[11px] text-[#58413E]">
+                              {item.meaning}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-mono-num shrink-0 text-[10.5px] text-[#436654]">
+                          {item.count}人
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
           </section>
 
           {/* Student Table */}

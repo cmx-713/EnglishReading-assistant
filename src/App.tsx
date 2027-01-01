@@ -487,9 +487,14 @@ export function App() {
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#872016] text-white">
                 <BookOpen className="h-3.5 w-3.5" />
               </div>
-              <span className="text-[15px] font-semibold tracking-tight text-[#1A1C1A]">
-                英语精读助手
-              </span>
+              <div className="flex flex-col leading-tight">
+                <span className="text-[15px] font-semibold tracking-tight text-[#1A1C1A]">
+                  智读
+                </span>
+                <span className="font-english text-[10px] font-medium tracking-wide text-[#8B716D]">
+                  Reading Copilot
+                </span>
+              </div>
             </div>
           )}
           <button
@@ -622,7 +627,12 @@ export function App() {
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#872016] text-white">
               <BookOpen className="h-3.5 w-3.5" />
             </div>
-            <span className="text-[15px] font-semibold text-[#1A1C1A]">英语精读助手</span>
+            <div className="flex flex-col leading-tight">
+              <span className="text-[15px] font-semibold text-[#1A1C1A]">智读</span>
+              <span className="font-english text-[9.5px] font-medium text-[#8B716D]">
+                Reading Copilot
+              </span>
+            </div>
           </div>
           <div className="flex items-center gap-1">
             {navItems.map((item) => (
