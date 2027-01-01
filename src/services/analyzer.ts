@@ -12,6 +12,7 @@ import {
   SentenceSegment,
 } from '../types';
 import { CEFR_DICTIONARY, CEFR_ORDER, CefrWordMeta, lookupCefrWord } from '../utils/cefr';
+import { sampleThemeTextbookWords } from '../utils/textbookVocab';
 import {
   buildImitationFeedbackPrompt,
   buildTutorSystemPrompt,
@@ -1251,6 +1252,12 @@ export async function adaptPassageDifficulty(
     .join('\n\n')
     .slice(0, 6500);
 
+  const targetWords = sampleThemeTextbookWords(passage.themeDomain, 12);
+  const vocabHint =
+    targetWords.length > 0
+      ? `\n候选课本核心词（仅在语境完全自然贴合时择优融入 3-5 个替换同义表达，切勿生硬凑词）：${targetWords.join(', ')}`
+      : '';
+
   const levelGuide =
     targetLevel === 'b1'
       ? '大学英语四级难度：拆分多层复杂从句为清晰句子，替换超纲低频词为四级核心高频词，保留全部原观点与事实。'
@@ -1260,12 +1267,12 @@ export async function adaptPassageDifficulty(
 {
   "noteZh": "一句话概括本次难度调整策略",
   "paragraphs": [{ "text": "改写后英文段落", "translationZh": "对应中文译文" }]
-}`;
+}${vocabHint}`;
 
   const raw = await callAiTask(
     config,
     'adapt_difficulty',
-    { text: fullText, targetLevel },
+    { text: fullText, targetLevel, targetWords },
     [
       { role: 'system', content: directPrompt },
       { role: 'user', content: fullText },

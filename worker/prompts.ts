@@ -237,17 +237,26 @@ export function buildPassageAnalysisPrompt(paragraphCount: number): string {
 }`;
 }
 
-export function buildAdaptDifficultyPrompt(targetLevel: 'b1' | 'b2'): string {
+export function buildAdaptDifficultyPrompt(
+  targetLevel: 'b1' | 'b2',
+  targetWords?: string[]
+): string {
   const levelGuide =
     targetLevel === 'b1'
       ? '大学英语四级难度：把过长的多层嵌套从句拆成清晰句子，超纲学术词替换为四级高频核心词，单句控制在 14-20 词左右，严禁丢失原段落核心观点、事实数据与文化价值。'
       : '大学英语六级难度：保留适度的学术从句和六级核心高频词，简化极生僻超纲词与晦涩倒装，保持地道流畅的英语书面语感，完整保留原文逻辑。';
 
+  const safeWords = Array.isArray(targetWords) ? targetWords.slice(0, 15).filter(Boolean) : [];
+  const vocabRule =
+    safeWords.length > 0
+      ? `\n4. 课本词跨语境自然复现（可选）：以下为该主题域的候选课本核心词 [${safeWords.join(', ')}]，仅在语境完全自然贴合时择优融入 3-5 个替换同义表达，严禁生硬堆砌或改变原意。`
+      : '';
+
   return `你是大学英语分级阅读改写专家。请将输入的英文文章逐段改写为【${levelGuide}】。
 要求：
 1. 严格保持与原文完全相同的段落数量与段落顺序；
 2. 每段提供改写后的英文文本（text）以及简明自然中文译文（translationZh）；
-3. 用一句话概括本次改写的主要难度调整策略（noteZh）。
+3. 用一句话概括本次改写的主要难度调整策略（noteZh）。${vocabRule}
 严格返回合法 JSON：
 {
   "noteZh": "例如：四级难度版：已将多层定语从句拆分为清晰句子，并将超纲低频词替换为四级高频词。",

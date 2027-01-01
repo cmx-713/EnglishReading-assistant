@@ -54,6 +54,12 @@ import {
 import { parseArticleFile } from '../utils/fileImporter';
 import { lookupOfflineDictWord, preloadOfflineDict } from '../utils/offlineDict';
 import {
+  extractPassageTextbookHits,
+  lookupTextbookWord,
+  preloadTextbookVocab,
+  textbookMatchToWordMeta,
+} from '../utils/textbookVocab';
+import {
   pauseSpeech,
   resumeSpeech,
   speakNaturalEnglish,
@@ -204,6 +210,7 @@ export const PassageReader: React.FC<Props> = ({
   // Right panel state
   const [activeWord, setActiveWord] = useState<ActiveWordState | null>(null);
   const [enrichingWord, setEnrichingWord] = useState(false);
+  const [textbookReady, setTextbookReady] = useState(false);
   const [selectedSentence, setSelectedSentence] = useState<PassageSentence | null>(null);
   const [sentenceCache, setSentenceCache] = useState<Record<string, SentenceAnalysis>>({});
   const [sentenceLoading, setSentenceLoading] = useState(false);
@@ -246,8 +253,16 @@ export const PassageReader: React.FC<Props> = ({
   const activeDifficultyNote =
     difficultyVariant === 'original' ? null : adaptedCache[difficultyVariant]?.noteZh || null;
 
+  const { textbookHits, cidarenCount } = useMemo(
+    () => extractPassageTextbookHits(activeParagraphs),
+    [activeParagraphs, textbookReady]
+  );
+
   useEffect(() => {
     preloadOfflineDict();
+    preloadTextbookVocab().then((map) => {
+      if (map) setTextbookReady(true);
+    });
   }, []);
 
   useEffect(() => {
@@ -561,10 +576,21 @@ export const PassageReader: React.FC<Props> = ({
     setEnrichingWord(false);
 
     const cleanWord = word.replace(/^[^a-zA-Z]+|[^a-zA-Z'-]+$/g, '').toLowerCase();
-    const localMeta =
-      lookupCefrWord(word) ||
-      getCachedWordMeta(cleanWord) ||
-      lookupOfflineDictWord(word);
+    const tbMatch = lookupTextbookWord(word);
+    const offlineHit = lookupOfflineDictWord(word);
+    const curatedOrCache = lookupCefrWord(word) || getCachedWordMeta(cleanWord);
+
+    const localMeta = curatedOrCache
+      ? tbMatch
+        ? {
+            ...curatedOrCache,
+            examTag: tbMatch.isTextbook ? `课本复现 · ${tbMatch.unitTag}` : '词达人核心词',
+          }
+        : curatedOrCache
+      : tbMatch
+        ? textbookMatchToWordMeta(tbMatch, offlineHit?.collocations)
+        : offlineHit;
+
     if (localMeta) {
       setActiveWord({
         surfaceWord: word,
@@ -785,6 +811,7 @@ export const PassageReader: React.FC<Props> = ({
       const isLogic = highlightLogicAttitude && LOGIC_MARKERS.has(lower);
       const attitudeTip = highlightLogicAttitude ? ATTITUDE_MARKERS[lower] : undefined;
       const meta = lookupCefrWord(part);
+      const tbMatch = textbookReady ? lookupTextbookWord(part) : null;
       const showCefr = meta && CEFR_ORDER[meta.cefr] >= minOrder;
       const isReencounter = isReviewReencounter(part, meta?.lemma);
       const isCurrentlySelectedWord =
@@ -797,6 +824,8 @@ export const PassageReader: React.FC<Props> = ({
         wordClass += 'bg-[#FCDBD6]/85 font-medium text-[#872016]';
       } else if (isReencounter) {
         wordClass += 'bg-[#FEF3C7]/85 border-b border-[#D97706]/70 font-medium text-[#92400E]';
+      } else if (tbMatch?.isTextbook) {
+        wordClass += 'bg-[#E6F4F1]/80 border-b border-[#0F766E]/55 text-[#115E59]';
       } else if (isLogic) {
         wordClass += 'font-semibold text-[#872016]';
       } else if (attitudeTip) {
@@ -807,13 +836,17 @@ export const PassageReader: React.FC<Props> = ({
 
       const tooltip = isReencounter
         ? `生词本待复习词 · 跨文本重遇，点击快速核对释义`
-        : attitudeTip
-          ? `态度信号词：${attitudeTip}${meta ? ` | ${formatExamLevel(meta.cefr)} · ${meta.meaning}` : ''}`
-          : isLogic
-            ? '逻辑衔接词（重点关注句间转折/因果）'
-            : showCefr && meta
-              ? `${formatExamLevel(meta.cefr)} · ${meta.meaning}`
-              : '点击在右侧查看释义与例句';
+        : tbMatch?.isTextbook
+          ? `课本复现 · ${tbMatch.unitTag}：${tbMatch.definition}`
+          : attitudeTip
+            ? `态度信号词：${attitudeTip}${meta ? ` | ${formatExamLevel(meta.cefr)} · ${meta.meaning}` : ''}`
+            : isLogic
+              ? '逻辑衔接词（重点关注句间转折/因果）'
+              : showCefr && meta
+                ? `${formatExamLevel(meta.cefr)} · ${meta.meaning}`
+                : tbMatch
+                  ? `词达人核心词：${tbMatch.definition}`
+                  : '点击在右侧查看释义与例句';
 
       return (
         <span
@@ -1202,8 +1235,10 @@ export const PassageReader: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Pre-Reading Guiding Question & Key High-Score Expressions */}
-              {(passage.hookZh || (passage.keyExpressions && passage.keyExpressions.length > 0)) && (
+              {/* Pre-Reading Guiding Question, Key Expressions & Textbook Vocab Re-encounter */}
+              {(passage.hookZh ||
+                (passage.keyExpressions && passage.keyExpressions.length > 0) ||
+                textbookHits.length > 0) && (
                 <div className="mt-4 space-y-2.5 rounded-xl border border-[#E3E2E0]/90 bg-[#FAF9F6] px-4 py-3.5">
                   {passage.hookZh && (
                     <div className="flex items-start gap-2.5">
@@ -1227,6 +1262,26 @@ export const PassageReader: React.FC<Props> = ({
                         >
                           {expr}
                         </span>
+                      ))}
+                    </div>
+                  )}
+                  {textbookHits.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="text-[11.5px] font-medium text-[#0F766E]">
+                        课本词复现（{textbookHits.length}
+                        {cidarenCount > 0 ? ` · 词达人 ${cidarenCount}` : ''}）
+                      </span>
+                      {textbookHits.slice(0, 8).map((item) => (
+                        <button
+                          key={item.match.lemma}
+                          type="button"
+                          onClick={() => handleWordClick(item.surfaceWord, item.sentence)}
+                          className="inline-flex items-center gap-1 rounded-full bg-[#E6F4F1] px-2.5 py-0.5 text-[11.5px] font-medium text-[#115E59] transition hover:bg-[#CCF0E7]"
+                          title={`${item.match.unitTag}：${item.match.definition}`}
+                        >
+                          <span className="font-english">{item.match.lemma}</span>
+                          <span className="text-[10px] opacity-75">{item.match.unitTag}</span>
+                        </button>
                       ))}
                     </div>
                   )}

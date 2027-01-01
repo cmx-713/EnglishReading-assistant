@@ -277,16 +277,22 @@ function buildMessagesForAction(body: AiRequestBody):
     case 'adapt_difficulty': {
       const text = safeStr(body.text, 7000);
       const targetLevel = body.targetLevel === 'b1' ? 'b1' : 'b2';
+      const targetWords = Array.isArray(body.targetWords)
+        ? body.targetWords
+            .slice(0, 15)
+            .map((w) => safeStr(w, 32))
+            .filter(Boolean)
+        : [];
       if (!text) return { error: '缺少待改写文章 text' };
       return {
         messages: [
-          { role: 'system', content: buildAdaptDifficultyPrompt(targetLevel) },
+          { role: 'system', content: buildAdaptDifficultyPrompt(targetLevel, targetWords) },
           { role: 'user', content: text },
         ],
         jsonMode: true,
         useVision: false,
         temperature: 0.3,
-        cacheSignature: `adapt:${targetLevel}:${text.slice(0, 600)}`,
+        cacheSignature: `adapt_v2:${targetLevel}:${text.slice(0, 600)}`,
       };
     }
 
