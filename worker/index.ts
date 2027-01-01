@@ -6,12 +6,27 @@ import {
   buildTutorPrompt,
   SERVER_PROMPTS,
 } from './prompts';
+import {
+  getSharedAiCache,
+  isSupabaseConfigured,
+  listArticlesFromSupabase,
+  patchArticleRow,
+  setSharedAiCache,
+  sha256Hex,
+  SupabaseEnv,
+  verifyTeacherAuth,
+} from './supabaseRest';
+import { FetcherEnv, runScheduledArticlePipeline } from './fetcher';
 
 interface Fetcher {
   fetch(input: Request | string, init?: RequestInit): Promise<Response>;
 }
 
-interface Env {
+interface ExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+interface Env extends SupabaseEnv, FetcherEnv {
   ASSETS: Fetcher;
   LLM_BASE_URL?: string;
   LLM_API_KEY?: string;
@@ -23,8 +38,17 @@ interface Env {
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Teacher-Code',
 };
+
+const CACHEABLE_ACTIONS = new Set<AiAction>([
+  'lookup_word',
+  'fast_clause',
+  'translate_paragraph',
+  'adapt_difficulty',
+  'passage_quiz',
+  'passage_cloze',
+]);
 
 // Lightweight per-IP sliding window rate limiter (best-effort within worker isolate)
 const RATE_WINDOW_MS = 10 * 60 * 1000;
@@ -41,7 +65,6 @@ function isRateLimited(ip: string): boolean {
   recent.push(now);
   ipHits.set(ip, recent);
   if (ipHits.size > 2000) {
-    // Periodic cleanup to keep memory bounded
     for (const [k, v] of ipHits.entries()) {
       const valid = v.filter((ts) => now - ts < RATE_WINDOW_MS);
       if (valid.length === 0) ipHits.delete(k);
@@ -51,12 +74,13 @@ function isRateLimited(ip: string): boolean {
   return false;
 }
 
-function jsonResponse(data: unknown, status = 200): Response {
+function jsonResponse(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       ...CORS_HEADERS,
+      ...extraHeaders,
     },
   });
 }
@@ -68,6 +92,7 @@ function safeStr(v: unknown, maxLen: number): string {
 
 interface AiRequestBody {
   action?: AiAction;
+  articleId?: string;
   text?: string;
   word?: string;
   contextSentence?: string;
@@ -84,13 +109,16 @@ interface AiRequestBody {
   imageDataUrl?: string;
 }
 
-function buildMessagesForAction(body: AiRequestBody): {
-  messages: Array<{ role: string; content: unknown }>;
-  jsonMode: boolean;
-  useVision: boolean;
-  temperature: number;
-  maxTokens?: number;
-} | { error: string } {
+function buildMessagesForAction(body: AiRequestBody):
+  | {
+      messages: Array<{ role: string; content: unknown }>;
+      jsonMode: boolean;
+      useVision: boolean;
+      temperature: number;
+      maxTokens?: number;
+      cacheSignature?: string;
+    }
+  | { error: string } {
   const action = body.action;
   if (!action) {
     return { error: '缺少必填参数 action' };
@@ -122,6 +150,7 @@ function buildMessagesForAction(body: AiRequestBody): {
         jsonMode: true,
         useVision: false,
         temperature: 0.15,
+        cacheSignature: `fast_clause:${text.toLowerCase()}`,
       };
     }
 
@@ -150,6 +179,7 @@ function buildMessagesForAction(body: AiRequestBody): {
         jsonMode: false,
         useVision: false,
         temperature: 0.25,
+        cacheSignature: `translate:${text}`,
       };
     }
 
@@ -179,6 +209,7 @@ function buildMessagesForAction(body: AiRequestBody): {
         jsonMode: true,
         useVision: false,
         temperature: 0.3,
+        cacheSignature: `quiz:${text.slice(0, 600)}`,
       };
     }
 
@@ -193,6 +224,7 @@ function buildMessagesForAction(body: AiRequestBody): {
         jsonMode: true,
         useVision: false,
         temperature: 0.3,
+        cacheSignature: `cloze:${text.slice(0, 600)}`,
       };
     }
 
@@ -209,6 +241,7 @@ function buildMessagesForAction(body: AiRequestBody): {
         useVision: false,
         temperature: 0.1,
         maxTokens: 180,
+        cacheSignature: `word:${word.toLowerCase()}`,
       };
     }
 
@@ -224,6 +257,7 @@ function buildMessagesForAction(body: AiRequestBody): {
         jsonMode: true,
         useVision: false,
         temperature: 0.3,
+        cacheSignature: `adapt:${targetLevel}:${text.slice(0, 600)}`,
       };
     }
 
@@ -270,8 +304,7 @@ function buildMessagesForAction(body: AiRequestBody): {
 
     case 'ocr_sentence':
     case 'ocr_passage': {
-      const imageDataUrl =
-        typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
+      const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
       if (!imageDataUrl.startsWith('data:image/') || imageDataUrl.length > 10_000_000) {
         return { error: '图片格式无效或体积超出 10MB 限制' };
       }
@@ -302,67 +335,11 @@ function buildMessagesForAction(body: AiRequestBody): {
   }
 }
 
-async function callUpstreamLlm(
+async function handleApiAi(
+  request: Request,
   env: Env,
-  params: {
-    messages: Array<{ role: string; content: unknown }>;
-    jsonMode: boolean;
-    useVision: boolean;
-    temperature: number;
-    maxTokens?: number;
-  }
+  ctx?: ExecutionContext
 ): Promise<Response> {
-  const endpoint = `${env.LLM_BASE_URL!.replace(/\/+$/, '')}/chat/completions`;
-  const targetModel = params.useVision
-    ? env.LLM_VISION_MODEL || env.LLM_MODEL!
-    : env.LLM_MODEL!;
-
-  const upstreamBody: Record<string, unknown> = {
-    model: targetModel,
-    messages: params.messages,
-    temperature: params.temperature,
-  };
-  if (params.jsonMode) {
-    upstreamBody.response_format = { type: 'json_object' };
-  }
-  if (typeof params.maxTokens === 'number') {
-    upstreamBody.max_tokens = params.maxTokens;
-  }
-
-  try {
-    const upstreamRes = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${env.LLM_API_KEY!.trim()}`,
-      },
-      body: JSON.stringify(upstreamBody),
-    });
-
-    const text = await upstreamRes.text();
-    if (!upstreamRes.ok) {
-      return jsonResponse(
-        { error: `上游模型接口返回 ${upstreamRes.status}: ${text.slice(0, 240)}` },
-        upstreamRes.status
-      );
-    }
-
-    return new Response(text, {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        ...CORS_HEADERS,
-      },
-    });
-  } catch (err) {
-    return jsonResponse(
-      { error: `服务端转发请求失败: ${err instanceof Error ? err.message : '网络异常'}` },
-      502
-    );
-  }
-}
-
-async function handleApiAi(request: Request, env: Env): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
@@ -374,6 +351,8 @@ async function handleApiAi(request: Request, env: Env): Promise<Response> {
       model: configured ? env.LLM_MODEL : null,
       hasVision: Boolean(configured && (env.LLM_VISION_MODEL || env.LLM_MODEL)),
       secured: true,
+      hasSharedCache: isSupabaseConfigured(env),
+      hasGuardianKey: Boolean(env.GUARDIAN_API_KEY),
     });
   }
 
@@ -385,17 +364,6 @@ async function handleApiAi(request: Request, env: Env): Promise<Response> {
     return jsonResponse(
       { error: '服务端暂未配置内置大模型环境变量，请点击左下角填写自定义 API Key。' },
       503
-    );
-  }
-
-  const clientIp =
-    request.headers.get('CF-Connecting-IP') ||
-    request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
-    'unknown';
-  if (isRateLimited(clientIp)) {
-    return jsonResponse(
-      { error: '请求过于频繁，请稍候几分钟再试，或在左下角配置个人 API Key。' },
-      429
     );
   }
 
@@ -411,19 +379,176 @@ async function handleApiAi(request: Request, env: Env): Promise<Response> {
     return jsonResponse({ error: built.error }, 400);
   }
 
-  return callUpstreamLlm(env, built);
+  // 1. Check Supabase shared ai_cache first (0ms & 0 token cost!)
+  let cacheKey: string | null = null;
+  if (body.action && CACHEABLE_ACTIONS.has(body.action) && built.cacheSignature) {
+    cacheKey = `${body.action}:${await sha256Hex(built.cacheSignature)}`;
+    const cached = await getSharedAiCache(env, cacheKey);
+    if (cached) {
+      return jsonResponse(cached, 200, { 'X-Shared-Cache': 'HIT' });
+    }
+  }
+
+  const clientIp =
+    request.headers.get('CF-Connecting-IP') ||
+    request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
+    'unknown';
+  if (isRateLimited(clientIp)) {
+    return jsonResponse(
+      { error: '请求过于频繁，请稍候几分钟再试，或在左下角配置个人 API Key。' },
+      429
+    );
+  }
+
+  const endpoint = `${env.LLM_BASE_URL.replace(/\/+$/, '')}/chat/completions`;
+  const targetModel = built.useVision
+    ? env.LLM_VISION_MODEL || env.LLM_MODEL
+    : env.LLM_MODEL;
+
+  const upstreamBody: Record<string, unknown> = {
+    model: targetModel,
+    messages: built.messages,
+    temperature: built.temperature,
+  };
+  if (built.jsonMode) {
+    upstreamBody.response_format = { type: 'json_object' };
+  }
+  if (typeof built.maxTokens === 'number') {
+    upstreamBody.max_tokens = built.maxTokens;
+  }
+
+  try {
+    const upstreamRes = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${env.LLM_API_KEY.trim()}`,
+      },
+      body: JSON.stringify(upstreamBody),
+    });
+
+    const text = await upstreamRes.text();
+    if (!upstreamRes.ok) {
+      return jsonResponse(
+        { error: `上游模型接口返回 ${upstreamRes.status}: ${text.slice(0, 240)}` },
+        upstreamRes.status
+      );
+    }
+
+    // 2. Async populate Supabase shared ai_cache on cache miss
+    if (cacheKey && body.action) {
+      try {
+        const parsedResponse = JSON.parse(text);
+        const writeTask = setSharedAiCache(env, {
+          cacheKey,
+          action: body.action,
+          articleId: body.articleId,
+          payload: parsedResponse,
+        });
+        if (ctx) ctx.waitUntil(writeTask);
+        else await writeTask;
+      } catch {
+        // Ignore non-JSON cache write
+      }
+    }
+
+    return new Response(text, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Shared-Cache': 'MISS',
+        ...CORS_HEADERS,
+      },
+    });
+  } catch (err) {
+    return jsonResponse(
+      { error: `服务端转发请求失败: ${err instanceof Error ? err.message : '网络异常'}` },
+      502
+    );
+  }
+}
+
+async function handlePublicArticles(request: Request, env: Env): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+  if (request.method !== 'GET') {
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+  const rows = await listArticlesFromSupabase(env, true);
+  return jsonResponse({ articles: rows, configured: isSupabaseConfigured(env) });
+}
+
+async function handleAdminRoutes(request: Request, env: Env, pathname: string): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+
+  const auth = await verifyTeacherAuth(request, env);
+  if (!auth.ok) {
+    return jsonResponse({ error: '无教师权限：请先使用教师账号登录。' }, 403);
+  }
+
+  if (pathname === '/api/admin/articles' && request.method === 'GET') {
+    const rows = await listArticlesFromSupabase(env, false);
+    return jsonResponse({ articles: rows });
+  }
+
+  if (pathname === '/api/admin/fetch-now' && request.method === 'POST') {
+    const summary = await runScheduledArticlePipeline(env);
+    return jsonResponse(summary, summary.error ? 500 : 200);
+  }
+
+  if (pathname === '/api/admin/articles/review' && request.method === 'POST') {
+    let payload: {
+      id?: string;
+      status?: 'draft' | 'published' | 'rejected';
+      is_pinned?: boolean;
+      book_tag?: string;
+      unit_ref?: string;
+      theme_domain?: string;
+    };
+    try {
+      payload = await request.json();
+    } catch {
+      return jsonResponse({ error: 'JSON 格式无效' }, 400);
+    }
+    if (!payload.id) return jsonResponse({ error: '缺少文章 id' }, 400);
+
+    const patch: Record<string, unknown> = {};
+    if (payload.status) {
+      patch.status = payload.status;
+      if (payload.status === 'published') {
+        patch.published_at = new Date().toISOString();
+      }
+    }
+    if (typeof payload.is_pinned === 'boolean') patch.is_pinned = payload.is_pinned;
+    if (payload.book_tag) patch.book_tag = payload.book_tag;
+    if (payload.unit_ref) patch.unit_ref = payload.unit_ref;
+    if (payload.theme_domain) patch.theme_domain = payload.theme_domain;
+
+    const result = await patchArticleRow(env, payload.id, patch);
+    return jsonResponse(result, result.ok ? 200 : 500);
+  }
+
+  return jsonResponse({ error: 'Not Found' }, 404);
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/api/ai') {
-      return handleApiAi(request, env);
+      return handleApiAi(request, env, ctx);
+    }
+    if (url.pathname === '/api/articles') {
+      return handlePublicArticles(request, env);
+    }
+    if (url.pathname.startsWith('/api/admin/')) {
+      return handleAdminRoutes(request, env, url.pathname);
     }
     if (url.pathname === '/api/chat') {
-      // Keep GET health check backward-compatible; block arbitrary raw message proxying by default
       if (request.method === 'GET' || request.method === 'OPTIONS') {
-        return handleApiAi(request, env);
+        return handleApiAi(request, env, ctx);
       }
       if (env.ALLOW_RAW_CHAT !== 'true') {
         return jsonResponse(
@@ -433,5 +558,9 @@ export default {
       }
     }
     return env.ASSETS.fetch(request);
+  },
+
+  async scheduled(_event: unknown, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runScheduledArticlePipeline(env));
   },
 };

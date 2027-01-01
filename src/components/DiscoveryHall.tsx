@@ -25,6 +25,7 @@ import { BOOK_TAGS, DISCOVERY_ARTICLES, THEME_DOMAINS } from '../data/discoveryC
 import { recommendArticles } from '../utils/recommender';
 
 interface Props {
+  articles?: DiscoveryArticle[];
   records: LearningRecords;
   vocabBook: SavedVocabEntry[];
   learnerProfile: LearnerProfile;
@@ -35,6 +36,7 @@ interface Props {
 }
 
 export const DiscoveryHall: React.FC<Props> = ({
+  articles,
   records,
   vocabBook,
   learnerProfile,
@@ -43,6 +45,7 @@ export const DiscoveryHall: React.FC<Props> = ({
   onJumpToImport,
   onJumpToSingleSentence,
 }) => {
+  const catalogArticles = articles && articles.length > 0 ? articles : DISCOVERY_ARTICLES;
   const [selectedBook, setSelectedBook] = useState<'ALL' | BookTag>('ALL');
   const [selectedDomain, setSelectedDomain] = useState<'ALL' | ThemeDomainId>('ALL');
   const [selectedLevel, setSelectedLevel] = useState<'ALL' | CefrLevel>('ALL');
@@ -50,8 +53,8 @@ export const DiscoveryHall: React.FC<Props> = ({
   const [profileEditorOpen, setProfileEditorOpen] = useState(false);
 
   const { diagnosis, items: recommendedItems } = useMemo(
-    () => recommendArticles(DISCOVERY_ARTICLES, records, vocabBook, learnerProfile, 2),
-    [records, vocabBook, learnerProfile]
+    () => recommendArticles(catalogArticles, records, vocabBook, learnerProfile, 2),
+    [catalogArticles, records, vocabBook, learnerProfile]
   );
 
   const togglePreferredDomain = (domainId: ThemeDomainId) => {
@@ -69,13 +72,13 @@ export const DiscoveryHall: React.FC<Props> = ({
   }, []);
 
   const filteredArticles = useMemo(() => {
-    return DISCOVERY_ARTICLES.filter((art) => {
+    return catalogArticles.filter((art) => {
       if (selectedBook !== 'ALL' && art.bookTag !== selectedBook) return false;
       if (selectedDomain !== 'ALL' && art.themeDomain !== selectedDomain) return false;
       if (selectedLevel !== 'ALL' && art.cefrLevel !== selectedLevel) return false;
       return true;
     });
-  }, [selectedBook, selectedDomain, selectedLevel]);
+  }, [catalogArticles, selectedBook, selectedDomain, selectedLevel]);
 
   const handlePreviewSpeak = (e: React.MouseEvent, article: DiscoveryArticle) => {
     e.stopPropagation();
@@ -294,7 +297,7 @@ export const DiscoveryHall: React.FC<Props> = ({
                       : 'bg-white text-[#58413E] ring-1 ring-[#E3E2E0] hover:bg-[#FAF9F6] hover:text-[#1A1C1A]'
                   }`}
                 >
-                  {tag === 'ALL' ? `全部 (${DISCOVERY_ARTICLES.length})` : tag}
+                  {tag === 'ALL' ? `全部 (${catalogArticles.length})` : tag}
                 </button>
               );
             })}
@@ -341,7 +344,7 @@ export const DiscoveryHall: React.FC<Props> = ({
           </button>
           {THEME_DOMAINS.map((domain) => {
             const active = selectedDomain === domain.id;
-            const count = DISCOVERY_ARTICLES.filter((a) => a.themeDomain === domain.id).length;
+            const count = catalogArticles.filter((a) => a.themeDomain === domain.id).length;
             return (
               <button
                 key={domain.id}

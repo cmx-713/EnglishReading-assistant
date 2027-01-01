@@ -1,0 +1,681 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Loader2,
+  Pin,
+  PlusCircle,
+  RefreshCw,
+  ShieldCheck,
+  Users,
+  XCircle,
+} from 'lucide-react';
+import { BookTag, CefrLevel, ThemeDomainId } from '../types';
+import { BOOK_TAGS, THEME_DOMAINS } from '../data/discoveryCatalog';
+import {
+  ClassStudentMetric,
+  CloudArticleRow,
+  fetchClassAnalyticsForTeacher,
+  insertManualTeacherArticle,
+  supabase,
+  UserSessionProfile,
+} from '../services/supabase';
+
+interface Props {
+  user: UserSessionProfile;
+  onArticlesUpdated: () => void;
+}
+
+export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) => {
+  const [tab, setTab] = useState<'review' | 'manual' | 'analytics'>('review');
+  const [articles, setArticles] = useState<CloudArticleRow[]>([]);
+  const [loadingArticles, setLoadingArticles] = useState(false);
+  const [fetchingNow, setFetchingNow] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  // Class analytics state
+  const [students, setStudents] = useState<ClassStudentMetric[]>([]);
+  const [loadingStudents, setLoadingStudents] = useState(false);
+
+  // Manual article form
+  const [mTitle, setMTitle] = useState('');
+  const [mTitleZh, setMTitleZh] = useState('');
+  const [mHookZh, setMHookZh] = useState('');
+  const [mRawText, setMRawText] = useState('');
+  const [mDomain, setMDomain] = useState<ThemeDomainId>('mission');
+  const [mBook, setMBook] = useState<BookTag>('大英 3');
+  const [mUnitRef, setMUnitRef] = useState('配套 Book 3 · Unit 5');
+  const [mLevel, setMLevel] = useState<CefrLevel>('B2');
+  const [mSource, setMSource] = useState('China Daily');
+  const [mUrl, setMUrl] = useState('');
+  const [mPinned, setMPinned] = useState(true);
+  const [savingManual, setSavingManual] = useState(false);
+
+  const loadAdminArticles = async () => {
+    setLoadingArticles(true);
+    try {
+      if (supabase) {
+        const { data, error } = await supabase
+          .from('articles')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(80);
+        if (!error && Array.isArray(data)) {
+          setArticles(data as CloudArticleRow[]);
+          return;
+        }
+      }
+      const res = await fetch('/api/admin/articles', {
+        headers: { Authorization: `Bearer ${user.accessToken}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setArticles(json.articles || []);
+      }
+    } finally {
+      setLoadingArticles(false);
+    }
+  };
+
+  const loadClassAnalytics = async () => {
+    setLoadingStudents(true);
+    try {
+      const list = await fetchClassAnalyticsForTeacher();
+      setStudents(list);
+    } finally {
+      setLoadingStudents(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAdminArticles();
+    loadClassAnalytics();
+  }, []);
+
+  const handleFetchNow = async () => {
+    setFetchingNow(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch('/api/admin/fetch-now', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${user.accessToken}` },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || `抓取接口返回 ${res.status}`);
+      }
+      setStatusMsg(
+        `✓ 抓取完成：共拉取 ${data.fetched} 篇，合规通过 ${data.accepted} 篇，自动拦截 ${data.rejected} 篇，已写入待审核池 ${data.inserted} 篇。`
+      );
+      await loadAdminArticles();
+    } catch (err) {
+      setStatusMsg(
+        `抓取提示：${err instanceof Error ? err.message : '请确保已部署 Cloudflare Worker 并配置 SUPABASE_SERVICE_ROLE_KEY'}`
+      );
+    } finally {
+      setFetchingNow(false);
+    }
+  };
+
+  const handleReviewAction = async (
+    id: string,
+    patch: { status?: 'draft' | 'published' | 'rejected'; is_pinned?: boolean }
+  ) => {
+    setStatusMsg(null);
+    try {
+      if (supabase) {
+        const updateBody: Record<string, unknown> = { ...patch };
+        if (patch.status === 'published') updateBody.published_at = new Date().toISOString();
+        const { error } = await supabase.from('articles').update(updateBody).eq('id', id);
+        if (error) throw new Error(error.message);
+      } else {
+        const res = await fetch('/api/admin/articles/review', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${user.accessToken}`,
+          },
+          body: JSON.stringify({ id, ...patch }),
+        });
+        if (!res.ok) throw new Error('审核操作失败');
+      }
+      await loadAdminArticles();
+      onArticlesUpdated();
+      setStatusMsg('✓ 文章状态已更新并同步至导览大厅');
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : '操作失败');
+    }
+  };
+
+  const handleManualSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mTitle.trim() || !mRawText.trim()) return;
+    setSavingManual(true);
+    setStatusMsg(null);
+    try {
+      await insertManualTeacherArticle({
+        title: mTitle,
+        titleZh: mTitleZh,
+        hookZh: mHookZh,
+        rawText: mRawText,
+        themeDomain: mDomain,
+        bookTag: mBook,
+        unitRef: mUnitRef,
+        cefrLevel: mLevel,
+        sourceName: mSource,
+        sourceUrl: mUrl,
+        isPinned: mPinned,
+      });
+      setMTitle('');
+      setMTitleZh('');
+      setMHookZh('');
+      setMRawText('');
+      setMUrl('');
+      await loadAdminArticles();
+      onArticlesUpdated();
+      setTab('review');
+      setStatusMsg('✓ 已成功上架教师精选文章，并置顶展示在导览大厅！');
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : '上架失败');
+    } finally {
+      setSavingManual(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const headers = [
+      '姓名',
+      '学号',
+      '班级',
+      '邮箱',
+      '精析长难句数',
+      '生词本词数',
+      '仿写次数',
+      '自测次数',
+      '自测正确率(%)',
+      '高频薄弱句型',
+      '最近活跃时间',
+    ];
+    const rows = students.map((s) => [
+      s.name,
+      s.studentNo,
+      s.className,
+      s.email,
+      s.sentencesCount,
+      s.vocabCount,
+      s.imitationsCount,
+      s.quizzesCount,
+      s.quizAccuracy ?? '',
+      s.weakGrammarTop,
+      s.updatedAt,
+    ]);
+    const csvContent =
+      '\uFEFF' +
+      [headers, ...rows]
+        .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+        .join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `class-learning-records-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const draftArticles = useMemo(() => articles.filter((a) => a.status === 'draft'), [articles]);
+  const publishedArticles = useMemo(() => articles.filter((a) => a.status === 'published'), [articles]);
+
+  const classWeakTop = useMemo(() => {
+    const map = new Map<string, number>();
+    students.forEach((s) => {
+      if (s.weakGrammarTop && s.weakGrammarTop !== '暂无') {
+        map.set(s.weakGrammarTop, (map.get(s.weakGrammarTop) || 0) + 1);
+      }
+    });
+    return Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3);
+  }, [students]);
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E3E2E0] pb-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-[#872016]" />
+            <h1 className="text-[19px] font-semibold text-[#1A1C1A]">教师端 · 外刊审核与学情看板</h1>
+          </div>
+          <p className="mt-0.5 text-xs text-[#8B716D]">
+            当前教师账号：{user.email} · 严守 Human-in-the-Loop 内容审核机制与过程性评价留痕
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={fetchingNow}
+            onClick={handleFetchNow}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#6E1810] disabled:opacity-50"
+          >
+            {fetchingNow ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            {fetchingNow ? '正在定向抓取四路外刊...' : '立即抓取四路外刊进审核池'}
+          </button>
+        </div>
+      </div>
+
+      {statusMsg && (
+        <div className="rounded-xl border border-[#436654]/30 bg-[#C2E9D3]/25 px-4 py-2.5 text-xs font-medium text-[#1A1C1A]">
+          {statusMsg}
+        </div>
+      )}
+
+      {/* Tabs */}
+      <div className="inline-flex rounded-lg bg-[#EFEEEB] p-1 text-xs">
+        <button
+          type="button"
+          onClick={() => setTab('review')}
+          className={`rounded-md px-3.5 py-1.5 font-medium transition ${
+            tab === 'review' ? 'bg-white text-[#872016] shadow-sm' : 'text-[#58413E]'
+          }`}
+        >
+          待审核与已上架 ({draftArticles.length} 待审 / {publishedArticles.length} 已上)
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('manual')}
+          className={`inline-flex items-center gap-1 rounded-md px-3.5 py-1.5 font-medium transition ${
+            tab === 'manual' ? 'bg-white text-[#872016] shadow-sm' : 'text-[#58413E]'
+          }`}
+        >
+          <PlusCircle className="h-3.5 w-3.5" />
+          手动上架精选语料
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('analytics')}
+          className={`inline-flex items-center gap-1 rounded-md px-3.5 py-1.5 font-medium transition ${
+            tab === 'analytics' ? 'bg-white text-[#872016] shadow-sm' : 'text-[#58413E]'
+          }`}
+        >
+          <Users className="h-3.5 w-3.5" />
+          班级学情总览 ({students.length} 人)
+        </button>
+      </div>
+
+      {tab === 'review' && (
+        <div className="space-y-6">
+          {/* Pending Review Pool */}
+          <section className="rounded-xl border border-[#E3E2E0] bg-white p-5">
+            <h2 className="mb-3 text-sm font-semibold text-[#1A1C1A]">
+              待审核外刊池（{draftArticles.length} 篇 · 仅教师可见，审核通过后方展示给学生）
+            </h2>
+            {loadingArticles ? (
+              <div className="py-8 text-center text-xs text-[#8B716D]">加载中...</div>
+            ) : draftArticles.length === 0 ? (
+              <div className="rounded-lg bg-[#FAF9F6] py-8 text-center text-xs text-[#8B716D]">
+                当前待审核池为空。点击右上角「立即抓取四路外刊进审核池」即可从 The Guardian（非政治标签）、China Daily、The Conversation 与 ScienceDaily 自动拉取最新语料。
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E3E2E0]">
+                {draftArticles.map((art) => (
+                  <div key={art.id} className="py-4 first:pt-1">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="rounded bg-[#F4F3F1] px-2 py-0.5 font-semibold text-[#872016]">
+                            {art.source_name}
+                          </span>
+                          <span className="rounded bg-[#C2E9D3]/40 px-2 py-0.5 text-[#436654]">
+                            {art.unit_ref} · {art.cefr_level}
+                          </span>
+                          <span className="text-[#8B716D]">
+                            AI 相关性 {art.ai_relevance_score}/10 · {art.ai_safety_note}
+                          </span>
+                        </div>
+                        <h3 className="font-english text-[16px] font-semibold text-[#1A1C1A]">
+                          {art.title}
+                        </h3>
+                        <p className="mt-0.5 text-xs font-medium text-[#58413E]">{art.title_zh}</p>
+                        <p className="mt-1 text-xs text-[#8B716D]">{art.hook_zh}</p>
+                        {art.source_url && (
+                          <a
+                            href={art.source_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-[#436654] hover:underline"
+                          >
+                            核对原文出处
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleReviewAction(art.id, { status: 'published', is_pinned: false })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#436654] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#355243]"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          审核上架
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleReviewAction(art.id, { status: 'rejected' })}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E3E2E0] bg-white px-3 py-1.5 text-xs text-[#872016] hover:bg-[#FCDBD6]/35"
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                          驳回
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Published Articles */}
+          <section className="rounded-xl border border-[#E3E2E0] bg-white p-5">
+            <h2 className="mb-3 text-sm font-semibold text-[#1A1C1A]">
+              已上架至导览大厅（{publishedArticles.length} 篇）
+            </h2>
+            {publishedArticles.length === 0 ? (
+              <div className="py-6 text-center text-xs text-[#8B716D]">
+                暂无云端已上架文章（当前导览大厅正使用内置 8 篇示范文兜底）。
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E3E2E0]">
+                {publishedArticles.map((art) => (
+                  <div
+                    key={art.id}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        {art.is_pinned && (
+                          <span className="rounded bg-[#FCDBD6]/55 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#872016]">
+                            本周置顶
+                          </span>
+                        )}
+                        <span className="font-english font-semibold text-[#1A1C1A]">
+                          {art.title}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#8B716D]">
+                        {art.source_name} · {art.unit_ref} · {art.cefr_level}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleReviewAction(art.id, { is_pinned: !art.is_pinned })
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E3E2E0] px-2.5 py-1 text-[11px] text-[#58413E] hover:bg-[#F4F3F1]"
+                      >
+                        <Pin className="h-3 w-3" />
+                        {art.is_pinned ? '取消置顶' : '置顶本周'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReviewAction(art.id, { status: 'draft' })}
+                        className="rounded-md border border-[#E3E2E0] px-2.5 py-1 text-[11px] text-[#8B716D] hover:text-[#872016]"
+                      >
+                        下架回草稿
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'manual' && (
+        <form
+          onSubmit={handleManualSubmit}
+          className="space-y-4 rounded-xl border border-[#E3E2E0] bg-white p-6 text-xs"
+        >
+          <h2 className="text-sm font-semibold text-[#1A1C1A]">手动录入本周教师精选拓展文</h2>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-[#58413E]">英文标题 *</label>
+              <input
+                required
+                value={mTitle}
+                onChange={(e) => setMTitle(e.target.value)}
+                placeholder="English Article Title"
+                className="font-english w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[#58413E]">中文标题</label>
+              <input
+                value={mTitleZh}
+                onChange={(e) => setMTitleZh(e.target.value)}
+                placeholder="简洁中文标题"
+                className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[#58413E]">跨册主题域</label>
+              <select
+                value={mDomain}
+                onChange={(e) => setMDomain(e.target.value as ThemeDomainId)}
+                className="w-full rounded-lg border border-[#E3E2E0] bg-white px-3 py-2 outline-none"
+              >
+                {THEME_DOMAINS.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="mb-1 block text-[#58413E]">册次频道</label>
+                <select
+                  value={mBook}
+                  onChange={(e) => setMBook(e.target.value as BookTag)}
+                  className="w-full rounded-lg border border-[#E3E2E0] bg-white px-2 py-2 outline-none"
+                >
+                  {BOOK_TAGS.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[#58413E]">难度</label>
+                <select
+                  value={mLevel}
+                  onChange={(e) => setMLevel(e.target.value as CefrLevel)}
+                  className="w-full rounded-lg border border-[#E3E2E0] bg-white px-2 py-2 outline-none"
+                >
+                  <option value="B1">B1</option>
+                  <option value="B2">B2</option>
+                  <option value="C1">C1</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[#58413E]">来源媒体</label>
+                <input
+                  value={mSource}
+                  onChange={(e) => setMSource(e.target.value)}
+                  className="w-full rounded-lg border border-[#E3E2E0] px-2 py-2 outline-none"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-[#58413E]">关联单元标注</label>
+              <input
+                value={mUnitRef}
+                onChange={(e) => setMUnitRef(e.target.value)}
+                placeholder="配套 Book 3 · Unit 5"
+                className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[#58413E]">原文出处链接（可选）</label>
+              <input
+                value={mUrl}
+                onChange={(e) => setMUrl(e.target.value)}
+                placeholder="https://..."
+                className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[#58413E]">中文导读导语</label>
+            <input
+              value={mHookZh}
+              onChange={(e) => setMHookZh(e.target.value)}
+              placeholder="一句话引导语，帮助学生带着问题阅读"
+              className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[#58413E]">英文正文（段落间请空一行）*</label>
+            <textarea
+              required
+              rows={7}
+              value={mRawText}
+              onChange={(e) => setMRawText(e.target.value)}
+              placeholder="粘贴英文文章正文..."
+              className="font-english w-full rounded-lg border border-[#E3E2E0] p-3 text-sm leading-relaxed outline-none focus:border-[#872016]"
+            />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <label className="inline-flex items-center gap-2 text-[#58413E]">
+              <input
+                type="checkbox"
+                checked={mPinned}
+                onChange={(e) => setMPinned(e.target.checked)}
+              />
+              上架后置顶为本周推荐文章
+            </label>
+            <button
+              type="submit"
+              disabled={savingManual}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-5 py-2.5 font-medium text-white hover:bg-[#6E1810] disabled:opacity-50"
+            >
+              {savingManual && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              直接上架到导览大厅
+            </button>
+          </div>
+        </form>
+      )}
+
+      {tab === 'analytics' && (
+        <div className="space-y-5">
+          {/* Summary Strip */}
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            <div className="rounded-xl border border-[#E3E2E0] bg-white p-4">
+              <div className="text-xs text-[#8B716D]">已注册学生</div>
+              <div className="font-english mt-1 text-2xl font-semibold text-[#1A1C1A]">
+                {students.length}
+              </div>
+            </div>
+            <div className="rounded-xl border border-[#E3E2E0] bg-white p-4">
+              <div className="text-xs text-[#8B716D]">全班累计拆句</div>
+              <div className="font-english mt-1 text-2xl font-semibold text-[#872016]">
+                {students.reduce((s, a) => s + a.sentencesCount, 0)}
+              </div>
+            </div>
+            <div className="rounded-xl border border-[#E3E2E0] bg-white p-4">
+              <div className="text-xs text-[#8B716D]">全班累计生词</div>
+              <div className="font-english mt-1 text-2xl font-semibold text-[#436654]">
+                {students.reduce((s, a) => s + a.vocabCount, 0)}
+              </div>
+            </div>
+            <div className="rounded-xl border border-[#E3E2E0] bg-white p-4">
+              <div className="text-xs text-[#8B716D]">高频薄弱句型 Top</div>
+              <div className="mt-1.5 text-xs font-semibold text-[#1A1C1A]">
+                {classWeakTop.length > 0
+                  ? classWeakTop.map(([k, n]) => `${k}(${n})`).join(' · ')
+                  : '暂无统计数据'}
+              </div>
+            </div>
+          </div>
+
+          {/* Student Table */}
+          <section className="rounded-xl border border-[#E3E2E0] bg-white p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[#1A1C1A]">班级过程性学习留痕明细</h2>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                disabled={students.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#1A1C1A] hover:bg-[#EFEEEB] disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5 text-[#872016]" />
+                导出平时成绩留痕 (.csv)
+              </button>
+            </div>
+
+            {loadingStudents ? (
+              <div className="py-8 text-center text-xs text-[#8B716D]">正在加载学情数据...</div>
+            ) : students.length === 0 ? (
+              <div className="py-8 text-center text-xs text-[#8B716D]">
+                暂无学生云端记录；学生注册登录后，精读与拆句轨迹将自动汇总于此。
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[#E3E2E0] text-[#8B716D]">
+                    <tr>
+                      <th className="py-2 pr-3">姓名 / 学号</th>
+                      <th className="py-2 pr-3">班级</th>
+                      <th className="py-2 pr-3">拆句</th>
+                      <th className="py-2 pr-3">生词</th>
+                      <th className="py-2 pr-3">仿写</th>
+                      <th className="py-2 pr-3">自测正确率</th>
+                      <th className="py-2 pr-3">薄弱句型</th>
+                      <th className="py-2">最近活跃</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E3E2E0]/70 text-[#1A1C1A]">
+                    {students.map((s) => (
+                      <tr key={s.userId}>
+                        <td className="py-2.5 pr-3">
+                          <div className="font-medium">{s.name}</div>
+                          <div className="font-mono-num text-[11px] text-[#8B716D]">
+                            {s.studentNo}
+                          </div>
+                        </td>
+                        <td className="py-2.5 pr-3 text-[#58413E]">{s.className}</td>
+                        <td className="font-mono-num py-2.5 pr-3">{s.sentencesCount}</td>
+                        <td className="font-mono-num py-2.5 pr-3 text-[#436654]">{s.vocabCount}</td>
+                        <td className="font-mono-num py-2.5 pr-3">{s.imitationsCount}</td>
+                        <td className="font-mono-num py-2.5 pr-3">
+                          {s.quizAccuracy !== null ? `${s.quizAccuracy}%` : '—'}
+                        </td>
+                        <td className="py-2.5 pr-3 text-[#872016]">{s.weakGrammarTop}</td>
+                        <td className="py-2.5 text-[11px] text-[#8B716D]">{s.updatedAt}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+};

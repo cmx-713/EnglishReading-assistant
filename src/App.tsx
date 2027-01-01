@@ -6,12 +6,15 @@ import {
   BookMarked,
   BookOpen,
   BookOpenText,
+  Cloud,
   Compass,
   ImagePlus,
   Loader2,
+  LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
+  ShieldCheck,
   SlidersHorizontal,
   SplitSquareHorizontal,
 } from 'lucide-react';
@@ -46,6 +49,17 @@ import { DiscoveryHall } from './components/DiscoveryHall';
 import { PassageReader } from './components/PassageReader';
 import { VocabBookPage } from './components/VocabBookDrawer';
 import { LearningRecordsPage } from './components/LearningRecordsPage';
+import { AuthModal } from './components/AuthModal';
+import { TeacherDashboard } from './components/TeacherDashboard';
+import { diagnoseLearner } from './utils/recommender';
+import {
+  fetchPublishedCloudArticles,
+  getCurrentUserProfile,
+  loadCloudLearningState,
+  saveCloudLearningState,
+  signOutUser,
+  UserSessionProfile,
+} from './services/supabase';
 
 const STORAGE_CONFIG_KEY = 'clausemind_model_config_v1';
 const STORAGE_VOCAB_KEY = 'clausemind_vocab_book_v1';
@@ -73,7 +87,7 @@ const EMPTY_RECORDS: LearningRecords = {
   quizzes: [],
 };
 
-type AppMode = 'discovery' | 'sentence' | 'passage' | 'vocab' | 'records';
+type AppMode = 'discovery' | 'sentence' | 'passage' | 'vocab' | 'records' | 'teacher';
 
 export function App() {
   const [appMode, setAppMode] = useState<AppMode>('discovery');
@@ -134,7 +148,10 @@ export function App() {
   const [ocrLoading, setOcrLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
+  const [userSession, setUserSession] = useState<UserSessionProfile | null>(null);
+  const [cloudArticles, setCloudArticles] = useState<DiscoveryArticle[]>([]);
   const [serverProxy, setServerProxy] = useState<ServerProxyStatus>({
     configured: false,
     model: null,
@@ -147,9 +164,41 @@ export function App() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const refreshCloudArticles = () => {
+    fetchPublishedCloudArticles().then((list) => {
+      if (list.length > 0) setCloudArticles(list);
+    });
+  };
+
   useEffect(() => {
     detectServerProxy().then(setServerProxy);
+    refreshCloudArticles();
+    getCurrentUserProfile().then(async (prof) => {
+      if (!prof) return;
+      setUserSession(prof);
+      const cloud = await loadCloudLearningState(prof.id);
+      if (cloud?.records) setRecords({ ...EMPTY_RECORDS, ...cloud.records });
+      if (cloud?.vocabBook) setVocabBook(cloud.vocabBook);
+      if (cloud?.learnerProfile) {
+        setLearnerProfile({ ...DEFAULT_LEARNER_PROFILE, ...cloud.learnerProfile });
+      }
+    });
   }, []);
+
+  // Debounced cloud sync whenever logged-in user updates learning state
+  useEffect(() => {
+    if (!userSession) return;
+    const timer = setTimeout(() => {
+      const diag = diagnoseLearner(records, vocabBook, learnerProfile);
+      saveCloudLearningState(userSession.id, {
+        records,
+        vocabBook,
+        learnerProfile,
+        weakGrammarTop: diag.topWeakGrammar || '',
+      }).catch(() => {});
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [userSession, records, vocabBook, learnerProfile]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_CONFIG_KEY, JSON.stringify(config));
@@ -369,6 +418,8 @@ export function App() {
     setAppMode('passage');
   };
 
+  const mergedCatalogArticles = [...cloudArticles, ...DISCOVERY_ARTICLES];
+
   const navItems: {
     id: AppMode;
     label: string;
@@ -380,6 +431,9 @@ export function App() {
     { id: 'sentence', label: '单句精析', icon: SplitSquareHorizontal },
     { id: 'vocab', label: '生词本', icon: BookMarked, badge: vocabBook.length },
     { id: 'records', label: '学习记录', icon: BarChart3 },
+    ...(userSession?.role === 'teacher'
+      ? [{ id: 'teacher' as const, label: '教师看板', icon: ShieldCheck }]
+      : []),
   ];
 
   return (
@@ -455,8 +509,51 @@ export function App() {
           })}
         </nav>
 
-        {/* Bottom Model Config */}
-        <div className="border-t border-[#E3E2E0] p-3">
+        {/* Bottom Account & Model Config */}
+        <div className="space-y-1 border-t border-[#E3E2E0] p-3">
+          {userSession ? (
+            <div
+              className={`flex items-center justify-between gap-1 rounded-lg bg-white/80 px-2.5 py-2 text-[11.5px] ring-1 ring-[#E3E2E0] ${
+                sidebarCollapsed ? 'justify-center px-0' : ''
+              }`}
+            >
+              {!sidebarCollapsed && (
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-semibold text-[#1A1C1A]">
+                    {userSession.name || userSession.email.split('@')[0]}
+                  </div>
+                  <div className="truncate text-[10px] text-[#436654]">
+                    {userSession.role === 'teacher' ? '教师 · 云端已连接' : '学生 · 云端同步中'}
+                  </div>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={async () => {
+                  await signOutUser();
+                  setUserSession(null);
+                  if (appMode === 'teacher') setAppMode('discovery');
+                }}
+                className="rounded p-1 text-[#8B716D] hover:bg-[#F4F3F1] hover:text-[#872016]"
+                title="退出登录"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAuthOpen(true)}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#58413E] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A] ${
+                sidebarCollapsed ? 'justify-center px-0' : ''
+              }`}
+              title="学生 / 教师登录云端同步"
+            >
+              <Cloud className="h-3.5 w-3.5 shrink-0 text-[#436654]" />
+              {!sidebarCollapsed && <span className="truncate">登录 · 云端留痕</span>}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
@@ -523,6 +620,7 @@ export function App() {
         <main className="mx-auto w-full max-w-[1140px] px-5 pt-7 sm:px-8">
           {appMode === 'discovery' ? (
             <DiscoveryHall
+              articles={mergedCatalogArticles}
               records={records}
               vocabBook={vocabBook}
               learnerProfile={learnerProfile}
@@ -534,6 +632,8 @@ export function App() {
               }}
               onJumpToSingleSentence={() => setAppMode('sentence')}
             />
+          ) : appMode === 'teacher' && userSession?.role === 'teacher' ? (
+            <TeacherDashboard user={userSession} onArticlesUpdated={refreshCloudArticles} />
           ) : appMode === 'sentence' ? (
             <>
               {/* Input Section (Matching clause_1) */}
@@ -758,6 +858,24 @@ export function App() {
         serverProxy={serverProxy}
         onClose={() => setSettingsOpen(false)}
         onSave={setConfig}
+      />
+
+      {/* Dual-Track Student / Teacher Auth Modal */}
+      <AuthModal
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        onSignedIn={async (prof) => {
+          setUserSession(prof);
+          const cloud = await loadCloudLearningState(prof.id);
+          if (cloud?.records) setRecords({ ...EMPTY_RECORDS, ...cloud.records });
+          if (cloud?.vocabBook) setVocabBook(cloud.vocabBook);
+          if (cloud?.learnerProfile) {
+            setLearnerProfile({ ...DEFAULT_LEARNER_PROFILE, ...cloud.learnerProfile });
+          }
+          if (prof.role === 'teacher') {
+            setAppMode('teacher');
+          }
+        }}
       />
     </div>
   );
