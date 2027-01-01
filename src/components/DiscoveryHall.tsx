@@ -11,7 +11,6 @@ import {
   Square,
 } from 'lucide-react';
 import {
-  BookTag,
   CefrLevel,
   DifficultyVariant,
   DiscoveryArticle,
@@ -20,7 +19,7 @@ import {
   SavedVocabEntry,
   ThemeDomainId,
 } from '../types';
-import { BOOK_TAGS, DISCOVERY_ARTICLES, THEME_DOMAINS } from '../data/discoveryCatalog';
+import { DISCOVERY_ARTICLES, THEME_DOMAINS } from '../data/discoveryCatalog';
 import { recommendArticles } from '../utils/recommender';
 
 interface Props {
@@ -51,7 +50,6 @@ export const DiscoveryHall: React.FC<Props> = ({
   onJumpToSingleSentence,
 }) => {
   const catalogArticles = articles && articles.length > 0 ? articles : DISCOVERY_ARTICLES;
-  const [selectedBook, setSelectedBook] = useState<'ALL' | BookTag>('ALL');
   const [selectedDomain, setSelectedDomain] = useState<'ALL' | ThemeDomainId>('ALL');
   const [selectedLevel, setSelectedLevel] = useState<'ALL' | CefrLevel>('ALL');
   const [playingId, setPlayingId] = useState<string | null>(null);
@@ -78,12 +76,11 @@ export const DiscoveryHall: React.FC<Props> = ({
 
   const filteredArticles = useMemo(() => {
     return catalogArticles.filter((art) => {
-      if (selectedBook !== 'ALL' && art.bookTag !== selectedBook) return false;
       if (selectedDomain !== 'ALL' && art.themeDomain !== selectedDomain) return false;
       if (selectedLevel !== 'ALL' && art.cefrLevel !== selectedLevel) return false;
       return true;
     });
-  }, [catalogArticles, selectedBook, selectedDomain, selectedLevel]);
+  }, [catalogArticles, selectedDomain, selectedLevel]);
 
   const handlePreviewSpeak = (e: React.MouseEvent, article: DiscoveryArticle) => {
     e.stopPropagation();
@@ -157,24 +154,6 @@ export const DiscoveryHall: React.FC<Props> = ({
 
         {profileEditorOpen && (
           <div className="mb-4 space-y-3 rounded-xl border border-[#E3E2E0] bg-[#FAF9F6] p-4 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium text-[#58413E]">当前所在学期：</span>
-              {(['ALL', ...BOOK_TAGS] as const).map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => onUpdateProfile({ ...learnerProfile, bookTag: tag })}
-                  className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium transition ${
-                    learnerProfile.bookTag === tag
-                      ? 'bg-[#872016] text-white'
-                      : 'bg-white text-[#58413E] ring-1 ring-[#E3E2E0] hover:bg-[#F4F3F1]'
-                  }`}
-                >
-                  {tag === 'ALL' ? '不限学期' : tag}
-                </button>
-              ))}
-            </div>
-
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium text-[#58413E]">目标阅读梯度：</span>
               {(
@@ -270,69 +249,19 @@ export const DiscoveryHall: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* Dual-Axis Filter Bar: Book/Channel + 6 Cross-Book Thematic Domains */}
-      <section className="space-y-3 rounded-xl border border-[#E3E2E0] bg-[#F4F3F1]/75 p-4">
-        {/* Row 1: Book / Semester Tabs + Difficulty Level */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-[11px] font-medium text-[#8B716D]">按册次频道：</span>
-            {(['ALL', ...BOOK_TAGS] as const).map((tag) => {
-              const active = selectedBook === tag;
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => setSelectedBook(tag)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                    active
-                      ? 'bg-[#872016] text-white shadow-[0_1px_2px_rgba(135,32,22,0.2)]'
-                      : 'bg-white text-[#58413E] ring-1 ring-[#E3E2E0] hover:bg-[#FAF9F6] hover:text-[#1A1C1A]'
-                  }`}
-                >
-                  {tag === 'ALL' ? `全部 (${catalogArticles.length})` : tag}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="inline-flex rounded-lg bg-white p-0.5 text-[11.5px] ring-1 ring-[#E3E2E0]">
-            {(
-              [
-                { id: 'ALL', label: '全部难度' },
-                { id: 'B1', label: '基础' },
-                { id: 'B2', label: '四级' },
-                { id: 'C1', label: '六级/考研' },
-              ] as const
-            ).map((lv) => (
-              <button
-                key={lv.id}
-                type="button"
-                onClick={() => setSelectedLevel(lv.id)}
-                className={`rounded-[6px] px-2.5 py-1 font-medium transition ${
-                  selectedLevel === lv.id
-                    ? 'bg-[#F4F3F1] text-[#872016]'
-                    : 'text-[#58413E] hover:text-[#1A1C1A]'
-                }`}
-              >
-                {lv.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Row 2: 6 Cross-Book Thematic Domains */}
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#E3E2E0]/80 pt-3">
-          <span className="mr-1 text-[11px] font-medium text-[#8B716D]">跨册主题域：</span>
+      {/* Single-Row Clean Filter Bar: 6 Thematic Domains + Difficulty */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E3E2E0] bg-[#F4F3F1]/75 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setSelectedDomain('ALL')}
             className={`rounded-full px-3 py-1 text-xs font-medium transition ${
               selectedDomain === 'ALL'
-                ? 'bg-[#1A1C1A] text-white'
+                ? 'bg-[#872016] text-white'
                 : 'bg-white text-[#58413E] ring-1 ring-[#E3E2E0] hover:bg-[#FAF9F6]'
             }`}
           >
-            全部 6 大主题
+            全部 ({catalogArticles.length})
           </button>
           {THEME_DOMAINS.map((domain) => {
             const active = selectedDomain === domain.id;
@@ -342,7 +271,7 @@ export const DiscoveryHall: React.FC<Props> = ({
                 key={domain.id}
                 type="button"
                 onClick={() => setSelectedDomain(domain.id)}
-                title={`${domain.label}（${domain.bookUnits}）`}
+                title={domain.label}
                 className={`rounded-full px-3 py-1 text-xs font-medium transition ${
                   active
                     ? 'bg-[#436654] text-white'
@@ -357,6 +286,30 @@ export const DiscoveryHall: React.FC<Props> = ({
             );
           })}
         </div>
+
+        <div className="inline-flex rounded-lg bg-white p-0.5 text-[11.5px] ring-1 ring-[#E3E2E0]">
+          {(
+            [
+              { id: 'ALL', label: '全部难度' },
+              { id: 'B1', label: '基础' },
+              { id: 'B2', label: '四级' },
+              { id: 'C1', label: '六级/考研' },
+            ] as const
+          ).map((lv) => (
+            <button
+              key={lv.id}
+              type="button"
+              onClick={() => setSelectedLevel(lv.id)}
+              className={`rounded-[6px] px-2.5 py-1 font-medium transition ${
+                selectedLevel === lv.id
+                  ? 'bg-[#F4F3F1] text-[#872016]'
+                  : 'text-[#58413E] hover:text-[#1A1C1A]'
+              }`}
+            >
+              {lv.label}
+            </button>
+          ))}
+        </div>
       </section>
 
       {/* Editorial Bento Article Grid */}
@@ -369,7 +322,6 @@ export const DiscoveryHall: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => {
-              setSelectedBook('ALL');
               setSelectedDomain('ALL');
               setSelectedLevel('ALL');
             }}
