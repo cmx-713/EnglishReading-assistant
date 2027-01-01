@@ -58,6 +58,13 @@ export interface CloudArticleRow {
   published_at?: string | null;
 }
 
+export interface TeacherClassRow {
+  id: string;
+  name: string;
+  semester: string;
+  created_at: string;
+}
+
 export interface ClassStudentMetric {
   userId: string;
   name: string;
@@ -310,6 +317,47 @@ export async function fetchPublishedCloudArticles(): Promise<DiscoveryArticle[]>
     // Offline/local fallback
   }
   return [];
+}
+
+export async function fetchTeacherClasses(): Promise<TeacherClassRow[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('classes')
+    .select('id, name, semester, created_at')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error || !Array.isArray(data)) return [];
+  return data as TeacherClassRow[];
+}
+
+export async function createTeacherClass(
+  name: string,
+  semester = ''
+): Promise<TeacherClassRow> {
+  if (!supabase) throw new Error('尚未配置 Supabase 环境变量');
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('请输入班级名称');
+  const { data, error } = await supabase
+    .from('classes')
+    .insert({ name: trimmed, semester: semester.trim() })
+    .select('id, name, semester, created_at')
+    .single();
+  if (error) {
+    throw new Error(
+      error.message.includes('duplicate')
+        ? `班级「${trimmed}」已存在`
+        : error.message.includes('does not exist')
+          ? '尚未在 Supabase 创建 classes 表：请先在 Supabase SQL Editor 运行 supabase/add_classes_table.sql'
+          : error.message
+    );
+  }
+  return data as TeacherClassRow;
+}
+
+export async function deleteTeacherClass(id: string): Promise<void> {
+  if (!supabase) throw new Error('尚未配置 Supabase 环境变量');
+  const { error } = await supabase.from('classes').delete().eq('id', id);
+  if (error) throw new Error(error.message);
 }
 
 export async function fetchClassAnalyticsForTeacher(): Promise<ClassStudentMetric[]> {

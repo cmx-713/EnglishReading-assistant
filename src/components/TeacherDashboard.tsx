@@ -13,6 +13,7 @@ import {
   Printer,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Upload,
   UserPlus,
   Users,
@@ -23,9 +24,13 @@ import { BOOK_TAGS, THEME_DOMAINS } from '../data/discoveryCatalog';
 import {
   ClassStudentMetric,
   CloudArticleRow,
+  createTeacherClass,
+  deleteTeacherClass,
   fetchClassAnalyticsForTeacher,
+  fetchTeacherClasses,
   insertManualTeacherArticle,
   supabase,
+  TeacherClassRow,
   UserSessionProfile,
 } from '../services/supabase';
 
@@ -47,7 +52,13 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
   const [editHookZh, setEditHookZh] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Batch student import state
+  // Batch student & class management state
+  const [classes, setClasses] = useState<TeacherClassRow[]>([]);
+  const [newClassName, setNewClassName] = useState('');
+  const [newClassSemester, setNewClassSemester] = useState('2026-2027 第一学期');
+  const [creatingClass, setCreatingClass] = useState(false);
+  const [importTargetClass, setImportTargetClass] = useState('');
+  const [analyticsClassFilter, setAnalyticsClassFilter] = useState<string>('ALL');
   const [studentRawInput, setStudentRawInput] = useState('');
   const [importingStudents, setImportingStudents] = useState(false);
   const [importSummary, setImportSummary] = useState<{
@@ -112,9 +123,16 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
     }
   };
 
+  const loadClasses = async () => {
+    const list = await fetchTeacherClasses();
+    setClasses(list);
+    setImportTargetClass((prev) => prev || list[0]?.name || '');
+  };
+
   useEffect(() => {
     loadAdminArticles();
     loadClassAnalytics();
+    loadClasses();
   }, []);
 
   const handleFetchNow = async () => {
@@ -202,6 +220,36 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
     }
   };
 
+  const handleCreateClass = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newClassName.trim()) return;
+    setCreatingClass(true);
+    setStatusMsg(null);
+    try {
+      const created = await createTeacherClass(newClassName, newClassSemester);
+      setNewClassName('');
+      await loadClasses();
+      setImportTargetClass(created.name);
+      setStatusMsg(`✓ 已创建班级「${created.name}」并保存到 Supabase 数据库`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : '创建班级失败');
+    } finally {
+      setCreatingClass(false);
+    }
+  };
+
+  const handleDeleteClass = async (cls: TeacherClassRow) => {
+    setStatusMsg(null);
+    try {
+      await deleteTeacherClass(cls.id);
+      await loadClasses();
+      if (analyticsClassFilter === cls.name) setAnalyticsClassFilter('ALL');
+      setStatusMsg(`✓ 已删除班级「${cls.name}」`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : '删除班级失败');
+    }
+  };
+
   const parsedStudentRows = useMemo(() => {
     const lines = studentRawInput
       .split(/\r?\n/)
@@ -219,11 +267,11 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
       rows.push({
         studentNo: parts[0],
         name: parts[1],
-        className: parts[2] || '默认班级',
+        className: importTargetClass || parts[2] || '默认班级',
       });
     }
     return rows;
-  }, [studentRawInput]);
+  }, [studentRawInput, importTargetClass]);
 
   const handleStudentCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -324,7 +372,7 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
       '原版占比(%)',
       '最近活跃时间',
     ];
-    const rows = students.map((s) => [
+    const rows = filteredStudents.map((s) => [
       s.name,
       s.studentNo,
       s.className,
@@ -350,7 +398,8 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `class-learning-records-${new Date().toISOString().slice(0, 10)}.csv`;
+    const classTag = analyticsClassFilter === 'ALL' ? 'all-classes' : analyticsClassFilter;
+    a.download = `zhidu-${classTag}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -358,9 +407,28 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
   const draftArticles = useMemo(() => articles.filter((a) => a.status === 'draft'), [articles]);
   const publishedArticles = useMemo(() => articles.filter((a) => a.status === 'published'), [articles]);
 
+  const allClassNames = useMemo(() => {
+    const set = new Set<string>();
+    classes.forEach((c) => {
+      if (c.name) set.add(c.name);
+    });
+    students.forEach((s) => {
+      if (s.className && s.className !== '未分班') set.add(s.className);
+    });
+    return Array.from(set);
+  }, [classes, students]);
+
+  const filteredStudents = useMemo(
+    () =>
+      analyticsClassFilter === 'ALL'
+        ? students
+        : students.filter((s) => s.className === analyticsClassFilter),
+    [students, analyticsClassFilter]
+  );
+
   const classWeakTop = useMemo(() => {
     const map = new Map<string, number>();
-    students.forEach((s) => {
+    filteredStudents.forEach((s) => {
       if (s.weakGrammarTop && s.weakGrammarTop !== '暂无') {
         map.set(s.weakGrammarTop, (map.get(s.weakGrammarTop) || 0) + 1);
       }
@@ -368,12 +436,12 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
     return Array.from(map.entries())
       .sort((a, b) => b[1] - a[1])
       .slice(0, 3);
-  }, [students]);
+  }, [filteredStudents]);
 
   const classDiffStats = useMemo(() => {
-    const cet4 = students.reduce((sum, s) => sum + s.diffCet4Count, 0);
-    const cet6 = students.reduce((sum, s) => sum + s.diffCet6Count, 0);
-    const orig = students.reduce((sum, s) => sum + s.diffOriginalCount, 0);
+    const cet4 = filteredStudents.reduce((sum, s) => sum + s.diffCet4Count, 0);
+    const cet6 = filteredStudents.reduce((sum, s) => sum + s.diffCet6Count, 0);
+    const orig = filteredStudents.reduce((sum, s) => sum + s.diffOriginalCount, 0);
     const total = cet4 + cet6 + orig;
     return {
       cet4,
@@ -384,11 +452,11 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
       cet6Pct: total > 0 ? Math.round((cet6 / total) * 100) : 0,
       origPct: total > 0 ? Math.max(0, 100 - Math.round((cet4 / total) * 100) - Math.round((cet6 / total) * 100)) : 0,
     };
-  }, [students]);
+  }, [filteredStudents]);
 
   const classTopVocab = useMemo(() => {
     const map = new Map<string, { word: string; meaning: string; count: number }>();
-    students.forEach((s) => {
+    filteredStudents.forEach((s) => {
       const seenInStudent = new Set<string>();
       (s.topVocabWords || []).forEach((v) => {
         const key = v.word.toLowerCase();
@@ -406,7 +474,7 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
     return Array.from(map.values())
       .sort((a, b) => b.count - a.count)
       .slice(0, 5);
-  }, [students]);
+  }, [filteredStudents]);
 
   const classDifficultyAdvice = useMemo(() => {
     if (classDiffStats.total === 0) {
@@ -440,7 +508,7 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
 
     return [
       `【智读 · 课前 5 分钟精准讲评单】`,
-      `生成日期：${today} ｜ 参考篇目：${pinnedTitle} ｜ 覆盖学生：${students.length} 人`,
+      `班级：${analyticsClassFilter === 'ALL' ? '全部班级' : analyticsClassFilter} ｜ 生成日期：${today} ｜ 参考篇目：${pinnedTitle} ｜ 覆盖学生：${filteredStudents.length} 人`,
       ``,
       `一、阶梯阅读爬坡分布（1 分钟学情通报）`,
       `- 四级：${classDiffStats.cet4} 次（${classDiffStats.cet4Pct}%） ｜ 六级：${classDiffStats.cet6} 次（${classDiffStats.cet6Pct}%） ｜ 原版：${classDiffStats.orig} 次（${classDiffStats.origPct}%）`,
@@ -553,7 +621,7 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
           }`}
         >
           <UserPlus className="h-3.5 w-3.5" />
-          学生名单导入
+          班级与学生管理 ({classes.length} 班)
         </button>
         <button
           type="button"
@@ -941,33 +1009,142 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
       )}
 
       {tab === 'students' && (
-        <section className="space-y-4 rounded-xl border border-[#E3E2E0] bg-white p-6 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-5">
+          {/* 1. Create & Manage Classes (Stored in Supabase reading_assistant.classes) */}
+          <section className="space-y-4 rounded-xl border border-[#E3E2E0] bg-white p-6 text-xs">
             <div>
-              <h2 className="text-sm font-semibold text-[#1A1C1A]">批量导入学生名单（姓名 + 学号直登）</h2>
+              <h2 className="text-sm font-semibold text-[#1A1C1A]">1. 创建与管理班级（云端存储）</h2>
               <p className="mt-0.5 text-[11.5px] text-[#8B716D]">
-                从教务系统 Excel 直接复制「学号、姓名、班级」三列粘贴至下方，或上传 CSV。导入后学生无需注册、无需记密码，直接用「姓名 + 学号」登录。
+                创建本学期授课班级（数据保存在 Supabase 数据库），后续可直接选班导入学生名单并分班查看学情与 5 分钟讲评单。
               </p>
             </div>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#1A1C1A] hover:bg-[#EFEEEB]">
-              <Upload className="h-3.5 w-3.5 text-[#872016]" />
-              上传 CSV 名单
-              <input
-                type="file"
-                accept=".csv,.txt"
-                onChange={handleStudentCsvUpload}
-                className="hidden"
-              />
-            </label>
-          </div>
 
-          <textarea
-            rows={7}
-            value={studentRawInput}
-            onChange={(e) => setStudentRawInput(e.target.value)}
-            placeholder={`每行一名学生（支持 Tab 或逗号分隔），例如：\n20250101\t张明\t大英3 A班\n20250102\t李华\t大英3 A班`}
-            className="font-mono-num w-full rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3 text-xs leading-relaxed outline-none focus:border-[#872016] focus:bg-white"
-          />
+            <form onSubmit={handleCreateClass} className="flex flex-wrap items-end gap-3">
+              <div className="min-w-[200px] flex-1">
+                <label className="mb-1 block text-[#58413E]">班级名称 *</label>
+                <input
+                  type="text"
+                  required
+                  value={newClassName}
+                  onChange={(e) => setNewClassName(e.target.value)}
+                  placeholder="例如：2025级大英3 A1班"
+                  className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
+                />
+              </div>
+              <div className="min-w-[170px]">
+                <label className="mb-1 block text-[#58413E]">学期（可选）</label>
+                <input
+                  type="text"
+                  value={newClassSemester}
+                  onChange={(e) => setNewClassSemester(e.target.value)}
+                  placeholder="例如：2026-2027 第一学期"
+                  className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={creatingClass || !newClassName.trim()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#436654] px-4 py-2 font-medium text-white transition hover:bg-[#355243] disabled:opacity-50"
+              >
+                {creatingClass ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <PlusCircle className="h-3.5 w-3.5" />
+                )}
+                创建班级
+              </button>
+            </form>
+
+            {classes.length > 0 ? (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {classes.map((cls) => {
+                  const count = students.filter((s) => s.className === cls.name).length;
+                  const selected = importTargetClass === cls.name;
+                  return (
+                    <div
+                      key={cls.id}
+                      className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs transition ${
+                        selected
+                          ? 'border-[#872016] bg-[#FCDBD6]/35 text-[#872016]'
+                          : 'border-[#E3E2E0] bg-[#FAF9F6] text-[#1A1C1A]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setImportTargetClass(cls.name)}
+                        className="font-medium"
+                      >
+                        {cls.name}
+                      </button>
+                      <span className="font-mono-num text-[11px] text-[#8B716D]">{count} 人</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteClass(cls)}
+                        className="rounded p-0.5 text-[#8B716D] hover:bg-white hover:text-[#872016]"
+                        title="删除班级"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-[11.5px] text-[#8B716D]">
+                暂未创建班级；请先在上方创建一个班级，再选择该班级导入学生名单。
+              </p>
+            )}
+          </section>
+
+          {/* 2. Batch Import Students into Selected Class */}
+          <section className="space-y-4 rounded-xl border border-[#E3E2E0] bg-white p-6 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[#1A1C1A]">
+                  2. 选班批量导入学生名单（姓名 + 学号直登）
+                </h2>
+                <p className="mt-0.5 text-[11.5px] text-[#8B716D]">
+                  选择目标班级后，从 Excel 直接复制「学号、姓名」两列粘贴至下方（或上传 CSV），学生无需注册与密码，直接用「姓名 + 学号」登录。
+                </p>
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#1A1C1A] hover:bg-[#EFEEEB]">
+                <Upload className="h-3.5 w-3.5 text-[#872016]" />
+                上传 CSV 名单
+                <input
+                  type="file"
+                  accept=".csv,.txt"
+                  onChange={handleStudentCsvUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="font-medium text-[#58413E]">导入目标班级：</label>
+              <select
+                value={importTargetClass}
+                onChange={(e) => setImportTargetClass(e.target.value)}
+                className="min-w-[220px] rounded-lg border border-[#E3E2E0] bg-white px-3 py-2 text-xs font-medium text-[#1A1C1A] outline-none focus:border-[#872016]"
+              >
+                <option value="">
+                  {classes.length > 0 ? '按名单内第3列班级导入' : '请先在上方创建班级（或填第3列）'}
+                </option>
+                {classes.map((cls) => (
+                  <option key={cls.id} value={cls.name}>
+                    {cls.name}
+                    {cls.semester ? `（${cls.semester}）` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <textarea
+              rows={7}
+              value={studentRawInput}
+              onChange={(e) => setStudentRawInput(e.target.value)}
+              placeholder={`每行一名学生（选定班级后只需粘贴「学号、姓名」两列），例如：\n20250101\t张明\n20250102\t李华`}
+              className="font-mono-num w-full rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3 text-xs leading-relaxed outline-none focus:border-[#872016] focus:bg-white"
+            />
 
           <div className="flex flex-wrap items-center justify-end gap-3">
             <button
@@ -1019,29 +1196,66 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
               </ul>
             </div>
           )}
-        </section>
+          </section>
+        </div>
       )}
 
       {tab === 'analytics' && (
         <div className="space-y-5">
+          {/* Class Filter Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E3E2E0] bg-white px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 font-medium text-[#8B716D]">按班级查看：</span>
+              <button
+                type="button"
+                onClick={() => setAnalyticsClassFilter('ALL')}
+                className={`rounded-full px-3 py-1 font-medium transition ${
+                  analyticsClassFilter === 'ALL'
+                    ? 'bg-[#872016] text-white'
+                    : 'bg-[#F4F3F1] text-[#58413E] hover:bg-[#EFEEEB]'
+                }`}
+              >
+                全部班级 ({students.length})
+              </button>
+              {allClassNames.map((clsName) => {
+                const count = students.filter((s) => s.className === clsName).length;
+                const active = analyticsClassFilter === clsName;
+                return (
+                  <button
+                    key={clsName}
+                    type="button"
+                    onClick={() => setAnalyticsClassFilter(clsName)}
+                    className={`rounded-full px-3 py-1 font-medium transition ${
+                      active
+                        ? 'bg-[#872016] text-white'
+                        : 'bg-[#F4F3F1] text-[#58413E] hover:bg-[#EFEEEB]'
+                    }`}
+                  >
+                    {clsName} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Summary Strip */}
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             <div className="rounded-xl border border-[#E3E2E0] bg-white p-4">
-              <div className="text-xs text-[#8B716D]">已注册学生</div>
+              <div className="text-xs text-[#8B716D]">当前班级学生</div>
               <div className="font-english mt-1 text-2xl font-semibold text-[#1A1C1A]">
-                {students.length}
+                {filteredStudents.length}
               </div>
             </div>
             <div className="rounded-xl border border-[#E3E2E0] bg-white p-4">
-              <div className="text-xs text-[#8B716D]">全班累计拆句</div>
+              <div className="text-xs text-[#8B716D]">累计拆句</div>
               <div className="font-english mt-1 text-2xl font-semibold text-[#872016]">
-                {students.reduce((s, a) => s + a.sentencesCount, 0)}
+                {filteredStudents.reduce((s, a) => s + a.sentencesCount, 0)}
               </div>
             </div>
             <div className="rounded-xl border border-[#E3E2E0] bg-white p-4">
-              <div className="text-xs text-[#8B716D]">全班累计生词</div>
+              <div className="text-xs text-[#8B716D]">累计生词</div>
               <div className="font-english mt-1 text-2xl font-semibold text-[#436654]">
-                {students.reduce((s, a) => s + a.vocabCount, 0)}
+                {filteredStudents.reduce((s, a) => s + a.vocabCount, 0)}
               </div>
             </div>
             <div className="rounded-xl border border-[#E3E2E0] bg-white p-4">
@@ -1241,7 +1455,7 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
               <button
                 type="button"
                 onClick={handleExportCsv}
-                disabled={students.length === 0}
+                disabled={filteredStudents.length === 0}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#1A1C1A] hover:bg-[#EFEEEB] disabled:opacity-50"
               >
                 <Download className="h-3.5 w-3.5 text-[#872016]" />
@@ -1251,9 +1465,9 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
 
             {loadingStudents ? (
               <div className="py-8 text-center text-xs text-[#8B716D]">正在加载学情数据...</div>
-            ) : students.length === 0 ? (
+            ) : filteredStudents.length === 0 ? (
               <div className="py-8 text-center text-xs text-[#8B716D]">
-                暂无学生云端记录；学生注册登录后，精读与拆句轨迹将自动汇总于此。
+                当前班级暂无学生云端记录；教师导入名单且学生登录后，阅读与拆句轨迹将自动汇总于此。
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1272,7 +1486,7 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E3E2E0]/70 text-[#1A1C1A]">
-                    {students.map((s) => (
+                    {filteredStudents.map((s) => (
                       <tr key={s.userId}>
                         <td className="py-2.5 pr-3">
                           <div className="font-medium">{s.name}</div>
