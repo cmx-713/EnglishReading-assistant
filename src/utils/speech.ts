@@ -1,26 +1,5 @@
-export type SpeechAccent = 'us' | 'uk';
-
-const ACCENT_STORAGE_KEY = 'clausemind_speech_accent_v1';
-
 let activeAudio: HTMLAudioElement | null = null;
 let speechSessionId = 0;
-
-export function getSavedAccent(): SpeechAccent {
-  try {
-    const v = localStorage.getItem(ACCENT_STORAGE_KEY);
-    return v === 'uk' ? 'uk' : 'us';
-  } catch {
-    return 'us';
-  }
-}
-
-export function saveAccent(accent: SpeechAccent): void {
-  try {
-    localStorage.setItem(ACCENT_STORAGE_KEY, accent);
-  } catch {
-    // Ignore storage issues
-  }
-}
 
 export function stopAllSpeech(): void {
   speechSessionId += 1;
@@ -39,15 +18,14 @@ export function stopAllSpeech(): void {
 }
 
 /**
- * 从浏览器可用语音列表中自动挑选最接近真人的神经网络/自然英文语音
- * 避开 Windows 默认的机械音 (Microsoft David / Zira Desktop)
+ * 从浏览器可用语音列表中自动挑选最接近真人的英式神经网络/自然语音
+ * 避开 Windows 默认的机械音 (Microsoft David / Zira / Mark / George Desktop)
  */
-function pickBestNaturalVoice(accent: SpeechAccent): SpeechSynthesisVoice | null {
+function pickBestNaturalUkVoice(): SpeechSynthesisVoice | null {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
   const voices = window.speechSynthesis.getVoices();
   if (!voices || voices.length === 0) return null;
 
-  const targetLang = accent === 'uk' ? 'en-gb' : 'en-us';
   const enVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
   if (enVoices.length === 0) return null;
 
@@ -56,37 +34,33 @@ function pickBestNaturalVoice(accent: SpeechAccent): SpeechSynthesisVoice | null
     const lang = v.lang.toLowerCase();
     let score = 0;
 
-    if (lang.startsWith(targetLang)) score += 30;
-    else if (lang.startsWith('en')) score += 10;
+    if (lang.startsWith('en-gb')) score += 45;
+    else if (lang.startsWith('en-au') || lang.startsWith('en-ie')) score += 15;
+    else if (lang.startsWith('en')) score += 5;
 
-    // Strongly prefer neural / natural / high-quality cloud & OS voices
+    // Strongly prefer neural / natural / high-quality cloud & OS UK voices
     if (name.includes('natural') || name.includes('neural')) score += 60;
     if (name.includes('online')) score += 25;
     if (
-      accent === 'us' &&
-      (name.includes('aria') ||
-        name.includes('jenny') ||
-        name.includes('guy') ||
-        name.includes('google us english') ||
-        name.includes('samantha') ||
-        name.includes('ava'))
-    ) {
-      score += 45;
-    }
-    if (
-      accent === 'uk' &&
-      (name.includes('libby') ||
-        name.includes('sonia') ||
-        name.includes('ryan') ||
-        name.includes('google uk english') ||
-        name.includes('daniel') ||
-        name.includes('serena'))
+      name.includes('sonia') ||
+      name.includes('libby') ||
+      name.includes('ryan') ||
+      name.includes('google uk english') ||
+      name.includes('daniel') ||
+      name.includes('serena') ||
+      name.includes('martha')
     ) {
       score += 45;
     }
 
     // Penalize legacy robotic desktop voices
-    if (name.includes('david') || name.includes('zira') || name.includes('mark')) {
+    if (
+      name.includes('david') ||
+      name.includes('zira') ||
+      name.includes('mark') ||
+      name.includes('hazel') ||
+      name.includes('george')
+    ) {
       score -= 25;
     }
 
@@ -100,7 +74,6 @@ function pickBestNaturalVoice(accent: SpeechAccent): SpeechSynthesisVoice | null
 function speakWithBrowserNeural(
   text: string,
   options: {
-    accent: SpeechAccent;
     rate: number;
     sessionId: number;
     onEnd?: () => void;
@@ -124,8 +97,7 @@ function speakWithBrowserNeural(
     return;
   }
 
-  const voice = pickBestNaturalVoice(options.accent);
-  const langCode = options.accent === 'uk' ? 'en-GB' : 'en-US';
+  const voice = pickBestNaturalUkVoice();
   let idx = 0;
 
   const speakNext = () => {
@@ -135,7 +107,7 @@ function speakWithBrowserNeural(
       return;
     }
     const utter = new SpeechSynthesisUtterance(chunks[idx]);
-    utter.lang = langCode;
+    utter.lang = 'en-GB';
     utter.rate = options.rate;
     if (voice) utter.voice = voice;
 
@@ -156,13 +128,13 @@ function speakWithBrowserNeural(
 }
 
 /**
- * 单词 / 短语优先播放真人标准发音（有道英音/美音 MP3，国内秒开零延迟）；
- * 失败或长句/段落自动使用最高自然度的神经网络英文语音并分段防中断。
+ * 全站统一英音：
+ * 单词 / 短语优先播放有道真人英音 MP3（type=1，国内秒开零延迟）；
+ * 失败或长句/段落自动使用最高自然度的英式神经网络语音并分段防中断。
  */
 export function speakNaturalEnglish(
   text: string,
   options?: {
-    accent?: SpeechAccent;
     rate?: number;
     onEnd?: () => void;
     onError?: () => void;
@@ -173,17 +145,15 @@ export function speakNaturalEnglish(
 
   stopAllSpeech();
   const currentSession = speechSessionId;
-  const accent = options?.accent || getSavedAccent();
-  const rate = options?.rate ?? 0.95;
+  const rate = options?.rate ?? 1.0;
 
   const wordCount = clean.split(/\s+/).filter(Boolean).length;
   const isWordOrShortPhrase = wordCount <= 3 && clean.length <= 36;
 
   if (isWordOrShortPhrase && typeof Audio !== 'undefined') {
-    const typeCode = accent === 'uk' ? '1' : '2';
-    const url = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(clean)}&type=${typeCode}`;
+    const url = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(clean)}&type=1`;
     const audio = new Audio(url);
-    audio.playbackRate = Math.min(1.3, Math.max(0.75, rate));
+    audio.playbackRate = Math.min(1.2, Math.max(0.75, rate));
     activeAudio = audio;
 
     audio.onended = () => {
@@ -194,9 +164,7 @@ export function speakNaturalEnglish(
     audio.onerror = () => {
       if (speechSessionId !== currentSession) return;
       activeAudio = null;
-      // Seamless fallback to natural browser neural voice
       speakWithBrowserNeural(clean, {
-        accent,
         rate,
         sessionId: currentSession,
         onEnd: options?.onEnd,
@@ -208,7 +176,6 @@ export function speakNaturalEnglish(
       if (speechSessionId !== currentSession) return;
       activeAudio = null;
       speakWithBrowserNeural(clean, {
-        accent,
         rate,
         sessionId: currentSession,
         onEnd: options?.onEnd,
@@ -219,7 +186,6 @@ export function speakNaturalEnglish(
   }
 
   speakWithBrowserNeural(clean, {
-    accent,
     rate,
     sessionId: currentSession,
     onEnd: options?.onEnd,

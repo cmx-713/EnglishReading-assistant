@@ -20,6 +20,7 @@ import {
   Loader2,
   MapPin,
   MessageSquareText,
+  Play,
   Sparkles,
   Square,
   Volume2,
@@ -50,13 +51,7 @@ import {
   splitTextWithPhrases,
 } from '../utils/cefr';
 import { parseArticleFile } from '../utils/fileImporter';
-import {
-  getSavedAccent,
-  saveAccent,
-  speakNaturalEnglish,
-  SpeechAccent,
-  stopAllSpeech,
-} from '../utils/speech';
+import { speakNaturalEnglish, stopAllSpeech } from '../utils/speech';
 import {
   adaptPassageDifficulty,
   analyzePassage,
@@ -170,9 +165,8 @@ export const PassageReader: React.FC<Props> = ({
   const [adaptingLevel, setAdaptingLevel] = useState<'b1' | 'b2' | null>(null);
   const [adaptError, setAdaptError] = useState<string | null>(null);
 
-  // Audio playback state (full passage & per-paragraph, UK/US accent)
-  const [speechRate, setSpeechRate] = useState<number>(0.95);
-  const [speechAccent, setSpeechAccent] = useState<SpeechAccent>(() => getSavedAccent());
+  // Audio playback state (full passage & per-paragraph, British English only)
+  const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [speakingTarget, setSpeakingTarget] = useState<string | null>(null);
 
   // Vocab mask self-test state (anti-passive reading)
@@ -375,7 +369,6 @@ export const PassageReader: React.FC<Props> = ({
     }
     if (targetKey) setSpeakingTarget(targetKey);
     speakNaturalEnglish(text, {
-      accent: speechAccent,
       rate,
       onEnd: () => {
         if (targetKey) setSpeakingTarget((curr) => (curr === targetKey ? null : curr));
@@ -386,17 +379,25 @@ export const PassageReader: React.FC<Props> = ({
     });
   };
 
-  const handleToggleAccent = () => {
-    const next: SpeechAccent = speechAccent === 'us' ? 'uk' : 'us';
-    setSpeechAccent(next);
-    saveAccent(next);
-  };
-
-  const handleSpeakFullPassage = () => {
+  const handlePlayFullPassage = () => {
     const fullText = activeParagraphs
       .map((p) => p.sentences.map((s) => s.text).join(' '))
       .join(' ');
-    speak(fullText, speechRate, 'full-passage');
+    setSpeakingTarget('full-passage');
+    speakNaturalEnglish(fullText, {
+      rate: speechRate,
+      onEnd: () => {
+        setSpeakingTarget((curr) => (curr === 'full-passage' ? null : curr));
+      },
+      onError: () => {
+        setSpeakingTarget((curr) => (curr === 'full-passage' ? null : curr));
+      },
+    });
+  };
+
+  const handleStopSpeech = () => {
+    stopAllSpeech();
+    setSpeakingTarget(null);
   };
 
   const handleSwitchDifficulty = async (target: DifficultyVariant) => {
@@ -1047,46 +1048,44 @@ export const PassageReader: React.FC<Props> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={handleSpeakFullPassage}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                    onClick={handlePlayFullPassage}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition ${
                       speakingTarget === 'full-passage'
                         ? 'border-[#872016] bg-[#FCDBD6]/45 text-[#872016]'
                         : 'border-[#E3E2E0] bg-white text-[#1A1C1A] hover:bg-[#F4F3F1]'
                     }`}
+                    title="英音朗读全文"
                   >
-                    {speakingTarget === 'full-passage' ? (
-                      <>
-                        <Square className="h-3 w-3 fill-current" />
-                        停止朗读
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="h-3.5 w-3.5 text-[#872016]" />
-                        朗读全文
-                      </>
-                    )}
+                    <Play className="h-3 w-3 fill-current text-[#872016]" />
+                    播放
                   </button>
                   <button
                     type="button"
-                    onClick={handleToggleAccent}
-                    className="rounded-lg border border-[#E3E2E0] bg-white px-2 py-1 text-[11px] font-medium text-[#58413E] hover:bg-[#F4F3F1]"
-                    title="切换英音 / 美音"
+                    onClick={handleStopSpeech}
+                    disabled={!speakingTarget}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                      speakingTarget
+                        ? 'border-[#872016]/40 bg-white text-[#872016] hover:bg-[#FCDBD6]/35'
+                        : 'cursor-not-allowed border-[#E3E2E0] bg-[#FAF9F6] text-[#8B716D]/60'
+                    }`}
+                    title="停止朗读"
                   >
-                    {speechAccent === 'uk' ? '英音' : '美音'}
+                    <Square className="h-3 w-3 fill-current" />
+                    停止
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSpeechRate((r) => (r < 0.9 ? 0.95 : r < 1.05 ? 1.12 : 0.8))
-                    }
-                    className="font-mono-num rounded-lg border border-[#E3E2E0] bg-white px-2 py-1 text-[11px] font-medium text-[#58413E] hover:bg-[#F4F3F1]"
-                    title="切换朗读语速"
+                  <select
+                    value={speechRate}
+                    onChange={(e) => setSpeechRate(Number(e.target.value))}
+                    aria-label="朗读语速"
+                    className="font-mono-num cursor-pointer rounded-lg border border-[#E3E2E0] bg-white px-2 py-1 text-[11.5px] font-medium text-[#58413E] outline-none transition hover:bg-[#F4F3F1] focus:border-[#872016]"
+                    title="选择朗读语速"
                   >
-                    {speechRate < 0.9 ? '0.8x' : speechRate < 1.05 ? '1.0x' : '1.15x'}
-                  </button>
+                    <option value={1.0}>1.0x</option>
+                    <option value={0.8}>0.8x</option>
+                  </select>
                 </div>
               </div>
 
