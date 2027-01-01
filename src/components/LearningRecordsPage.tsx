@@ -1,6 +1,32 @@
 import React, { useRef, useState } from 'react';
-import { Download, FileDown, FileUp, Trash2 } from 'lucide-react';
+import { Check, Copy, Download, FileDown, FileUp, KeyRound, Trash2, X } from 'lucide-react';
 import { LearningRecords, SavedVocabEntry, SentenceAnalysis } from '../types';
+
+function encodeSyncCode(payload: unknown): string {
+  const json = JSON.stringify(payload);
+  const bytes = new TextEncoder().encode(json);
+  let binary = '';
+  bytes.forEach((b) => {
+    binary += String.fromCharCode(b);
+  });
+  return `CM2:${btoa(binary)}`;
+}
+
+function decodeSyncCode(code: string): {
+  records?: LearningRecords;
+  vocabBook?: SavedVocabEntry[];
+} {
+  const cleaned = code.trim();
+  const base64 = cleaned.startsWith('CM2:') ? cleaned.slice(4) : cleaned;
+  const binary = atob(base64);
+  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  const json = new TextDecoder().decode(bytes);
+  const parsed = JSON.parse(json);
+  if (!parsed || (!parsed.records && !parsed.vocabBook)) {
+    throw new Error('同步码格式无效，请确认已完整复制 CM2: 开头的字符');
+  }
+  return parsed;
+}
 
 interface Props {
   records: LearningRecords;
@@ -19,6 +45,9 @@ export const LearningRecordsPage: React.FC<Props> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'sentences' | 'imitations' | 'quizzes'>('sentences');
   const [importTip, setImportTip] = useState<string | null>(null);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncCodeInput, setSyncCodeInput] = useState('');
+  const [copiedSync, setCopiedSync] = useState(false);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   const avgImitationScore =
@@ -144,6 +173,19 @@ export const LearningRecordsPage: React.FC<Props> = ({
 
           <button
             type="button"
+            onClick={() => setSyncOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition ${
+              syncOpen
+                ? 'border-[#872016] bg-[#FCDBD6]/40 text-[#872016]'
+                : 'border-[#E3E2E0] bg-white text-[#1A1C1A] hover:bg-[#F4F3F1]'
+            }`}
+          >
+            <KeyRound className="h-3.5 w-3.5 text-[#872016]" />
+            跨设备同步码
+          </button>
+
+          <button
+            type="button"
             onClick={handleExportBackup}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-white px-3 py-2 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#F4F3F1]"
           >
@@ -168,6 +210,83 @@ export const LearningRecordsPage: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {syncOpen && (
+        <section className="rounded-xl border border-[#872016]/30 bg-white p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-semibold text-[#1A1C1A]">
+                免登录跨设备同步码（Base64 离线编码）
+              </h2>
+              <p className="mt-0.5 text-xs text-[#8B716D]">
+                无需注册账号：复制当前设备生成的同步码（CM2:...），在手机或另一台电脑粘贴即可瞬间恢复全部生词本与学习记录。
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSyncOpen(false)}
+              className="rounded p-1 text-[#8B716D] hover:bg-[#F4F3F1]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3.5">
+              <div className="mb-2 text-xs font-semibold text-[#1A1C1A]">1. 导出本机同步码</div>
+              <p className="mb-3 text-[11.5px] text-[#58413E]">
+                包含 {records.sentences.length} 条拆句、{records.imitations.length} 条仿写、
+                {records.quizzes.length} 次自测与 {vocabBook.length} 个生词。
+              </p>
+              <button
+                type="button"
+                onClick={async () => {
+                  const code = encodeSyncCode({ v: 2, records, vocabBook });
+                  await navigator.clipboard.writeText(code);
+                  setCopiedSync(true);
+                  setTimeout(() => setCopiedSync(false), 2000);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#6E1810]"
+              >
+                {copiedSync ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedSync ? '已复制同步码到剪贴板' : '生成并复制同步码'}
+              </button>
+            </div>
+
+            <div className="rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3.5">
+              <div className="mb-2 text-xs font-semibold text-[#1A1C1A]">2. 粘贴同步码恢复</div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={syncCodeInput}
+                  onChange={(e) => setSyncCodeInput(e.target.value)}
+                  placeholder="粘贴 CM2:... 同步码"
+                  className="flex-1 rounded-lg border border-[#E3E2E0] bg-white px-3 py-1.5 font-mono text-xs outline-none focus:border-[#872016]"
+                />
+                <button
+                  type="button"
+                  disabled={!syncCodeInput.trim()}
+                  onClick={() => {
+                    try {
+                      const decoded = decodeSyncCode(syncCodeInput);
+                      onImportBackup(decoded);
+                      setSyncCodeInput('');
+                      setSyncOpen(false);
+                      setImportTip('✓ 已通过同步码成功恢复学习记录与生词本');
+                      setTimeout(() => setImportTip(null), 3000);
+                    } catch (err) {
+                      setImportTip(err instanceof Error ? err.message : '同步码解析失败');
+                    }
+                  }}
+                  className="rounded-lg bg-[#436654] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#355243] disabled:opacity-50"
+                >
+                  导入恢复
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {importTip && (
         <div className="rounded-lg border border-[#436654]/30 bg-[#C2E9D3]/35 px-4 py-2.5 text-xs font-medium text-[#436654]">
