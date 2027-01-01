@@ -273,6 +273,12 @@ export interface ChatMessage {
   contextLabel?: string;
 }
 
+export interface LearnerProfile {
+  bookTag: BookTag | 'ALL';
+  targetLevel: 'B1' | 'B2' | 'C1';
+  preferredDomains: ThemeDomainId[];
+}
+
 export interface ModelConfig {
   provider: string;
   baseUrl: string;

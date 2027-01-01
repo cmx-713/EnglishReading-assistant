@@ -5,20 +5,40 @@ import {
   Clock,
   Compass,
   FileUp,
+  SlidersHorizontal,
   Sparkles,
+  Target,
   Volume2,
   Square,
 } from 'lucide-react';
-import { BookTag, CefrLevel, DiscoveryArticle, ThemeDomainId } from '../types';
+import {
+  BookTag,
+  CefrLevel,
+  DifficultyVariant,
+  DiscoveryArticle,
+  LearnerProfile,
+  LearningRecords,
+  SavedVocabEntry,
+  ThemeDomainId,
+} from '../types';
 import { BOOK_TAGS, DISCOVERY_ARTICLES, THEME_DOMAINS } from '../data/discoveryCatalog';
+import { recommendArticles } from '../utils/recommender';
 
 interface Props {
-  onOpenArticle: (article: DiscoveryArticle) => void;
+  records: LearningRecords;
+  vocabBook: SavedVocabEntry[];
+  learnerProfile: LearnerProfile;
+  onUpdateProfile: (profile: LearnerProfile) => void;
+  onOpenArticle: (article: DiscoveryArticle, initialVariant?: DifficultyVariant) => void;
   onJumpToImport: () => void;
   onJumpToSingleSentence: () => void;
 }
 
 export const DiscoveryHall: React.FC<Props> = ({
+  records,
+  vocabBook,
+  learnerProfile,
+  onUpdateProfile,
   onOpenArticle,
   onJumpToImport,
   onJumpToSingleSentence,
@@ -27,6 +47,20 @@ export const DiscoveryHall: React.FC<Props> = ({
   const [selectedDomain, setSelectedDomain] = useState<'ALL' | ThemeDomainId>('ALL');
   const [selectedLevel, setSelectedLevel] = useState<'ALL' | CefrLevel>('ALL');
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [profileEditorOpen, setProfileEditorOpen] = useState(false);
+
+  const { diagnosis, items: recommendedItems } = useMemo(
+    () => recommendArticles(DISCOVERY_ARTICLES, records, vocabBook, learnerProfile, 2),
+    [records, vocabBook, learnerProfile]
+  );
+
+  const togglePreferredDomain = (domainId: ThemeDomainId) => {
+    const exists = learnerProfile.preferredDomains.includes(domainId);
+    const next = exists
+      ? learnerProfile.preferredDomains.filter((d) => d !== domainId)
+      : [...learnerProfile.preferredDomains, domainId];
+    onUpdateProfile({ ...learnerProfile, preferredDomains: next });
+  };
 
   const domainMap = useMemo(() => {
     const map = new Map<ThemeDomainId, (typeof THEME_DOMAINS)[number]>();
@@ -102,6 +136,142 @@ export const DiscoveryHall: React.FC<Props> = ({
               直接拆长难句
             </button>
           </div>
+        </div>
+      </section>
+
+      {/* Explainable Personalized Recommendation Strip (Top 2) */}
+      <section className="rounded-2xl border border-[#436654]/30 bg-white p-5">
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-md bg-[#436654] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+              <Target className="h-3 w-3" />
+              为你精准推荐
+            </span>
+            <span className="text-xs text-[#58413E]">{diagnosis.summaryText}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setProfileEditorOpen((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-2.5 py-1 text-[11.5px] font-medium text-[#58413E] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A]"
+          >
+            <SlidersHorizontal className="h-3 w-3 text-[#872016]" />
+            {profileEditorOpen ? '收起学情设置' : '调整学情目标'}
+          </button>
+        </div>
+
+        {profileEditorOpen && (
+          <div className="mb-4 space-y-3 rounded-xl border border-[#E3E2E0] bg-[#FAF9F6] p-4 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-[#58413E]">当前所在学期：</span>
+              {(['ALL', ...BOOK_TAGS] as const).map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => onUpdateProfile({ ...learnerProfile, bookTag: tag })}
+                  className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium transition ${
+                    learnerProfile.bookTag === tag
+                      ? 'bg-[#872016] text-white'
+                      : 'bg-white text-[#58413E] ring-1 ring-[#E3E2E0] hover:bg-[#F4F3F1]'
+                  }`}
+                >
+                  {tag === 'ALL' ? '不限学期' : tag}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-[#58413E]">目标阅读梯度：</span>
+              {(
+                [
+                  { id: 'B1' as const, label: 'B1 基础支架（大一友好）' },
+                  { id: 'B2' as const, label: 'B2 四级标准（大二主流）' },
+                  { id: 'C1' as const, label: 'C1 拔高原版（六级/考研）' },
+                ]
+              ).map((lv) => (
+                <button
+                  key={lv.id}
+                  type="button"
+                  onClick={() => onUpdateProfile({ ...learnerProfile, targetLevel: lv.id })}
+                  className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium transition ${
+                    learnerProfile.targetLevel === lv.id
+                      ? 'bg-[#436654] text-white'
+                      : 'bg-white text-[#58413E] ring-1 ring-[#E3E2E0] hover:bg-[#F4F3F1]'
+                  }`}
+                >
+                  {lv.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium text-[#58413E]">关注主题域（可多选）：</span>
+              {THEME_DOMAINS.map((d) => {
+                const picked = learnerProfile.preferredDomains.includes(d.id);
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => togglePreferredDomain(d.id)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                      picked
+                        ? 'bg-[#1A1C1A] text-white'
+                        : 'bg-white text-[#58413E] ring-1 ring-[#E3E2E0] hover:bg-[#F4F3F1]'
+                    }`}
+                  >
+                    {d.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+          {recommendedItems.map(({ article, reasons, suggestedVariant }) => {
+            const variantLabel =
+              suggestedVariant === 'b1'
+                ? '推荐先用 B1 支架版切入'
+                : suggestedVariant === 'b2'
+                  ? '推荐先用四级 B2 版切入'
+                  : '推荐直读原版';
+            return (
+              <div
+                key={`rec-${article.id}`}
+                onClick={() => onOpenArticle(article, suggestedVariant)}
+                className="group flex cursor-pointer flex-col justify-between rounded-xl border border-[#E3E2E0] bg-[#FAF9F6] p-4 transition hover:border-[#436654]/60 hover:bg-white"
+              >
+                <div>
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-[#872016]">{article.unitRef}</span>
+                    <span className="rounded-full bg-[#C2E9D3]/45 px-2 py-0.5 font-medium text-[#436654]">
+                      {variantLabel}
+                    </span>
+                  </div>
+                  <h3 className="font-english text-[16.5px] font-semibold leading-snug text-[#1A1C1A] transition group-hover:text-[#872016]">
+                    {article.title}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#58413E]">{article.titleZh}</p>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E3E2E0]/75 pt-2.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {reasons.map((r, idx) => (
+                      <span
+                        key={idx}
+                        className="rounded bg-white px-2 py-0.5 text-[11px] text-[#436654] ring-1 ring-[#436654]/20"
+                      >
+                        ✦ {r}
+                      </span>
+                    ))}
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-[#872016]">
+                    按推荐开始
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </span>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 

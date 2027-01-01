@@ -62,6 +62,7 @@ import {
 
 interface Props {
   passage: PassageAnalysis;
+  initialDifficultyVariant?: DifficultyVariant;
   onChangePassage: (p: PassageAnalysis) => void;
   config: ModelConfig;
   vocabBook: SavedVocabEntry[];
@@ -89,6 +90,7 @@ interface ActiveWordState {
 
 export const PassageReader: React.FC<Props> = ({
   passage,
+  initialDifficultyVariant = 'original',
   onChangePassage,
   config,
   vocabBook,
@@ -108,7 +110,8 @@ export const PassageReader: React.FC<Props> = ({
   const [hoveredSentenceId, setHoveredSentenceId] = useState<string | null>(null);
 
   // Adaptive difficulty scaffolding (Original <-> CET-4 B2 <-> Foundation B1)
-  const [difficultyVariant, setDifficultyVariant] = useState<DifficultyVariant>('original');
+  const [difficultyVariant, setDifficultyVariant] =
+    useState<DifficultyVariant>(initialDifficultyVariant);
   const [adaptedCache, setAdaptedCache] = useState<
     Partial<Record<'b1' | 'b2', AdaptedPassageVersion>>
   >(passage.adaptedVersions || {});
@@ -168,7 +171,10 @@ export const PassageReader: React.FC<Props> = ({
     difficultyVariant === 'original' ? null : adaptedCache[difficultyVariant]?.noteZh || null;
 
   useEffect(() => {
-    setDifficultyVariant('original');
+    const hasPrebuilt =
+      initialDifficultyVariant === 'original' ||
+      Boolean(passage.adaptedVersions?.[initialDifficultyVariant]);
+    setDifficultyVariant(hasPrebuilt ? initialDifficultyVariant : 'original');
     setAdaptedCache(passage.adaptedVersions || {});
     setAdaptingLevel(null);
     setAdaptError(null);
@@ -181,7 +187,7 @@ export const PassageReader: React.FC<Props> = ({
       window.speechSynthesis.cancel();
     }
     setSpeakingTarget(null);
-  }, [passage.rawText, passage.id]);
+  }, [passage.rawText, passage.id, initialDifficultyVariant]);
 
   const allSentences = useMemo(
     () => activeParagraphs.flatMap((p) => p.sentences),

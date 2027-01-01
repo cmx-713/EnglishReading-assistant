@@ -17,7 +17,9 @@ import {
 } from 'lucide-react';
 import {
   ChatMessage,
+  DifficultyVariant,
   DiscoveryArticle,
+  LearnerProfile,
   LearningRecords,
   ModelConfig,
   ParagraphSentence,
@@ -48,6 +50,13 @@ import { LearningRecordsPage } from './components/LearningRecordsPage';
 const STORAGE_CONFIG_KEY = 'clausemind_model_config_v1';
 const STORAGE_VOCAB_KEY = 'clausemind_vocab_book_v1';
 const STORAGE_RECORDS_KEY = 'clausemind_learning_records_v1';
+const STORAGE_PROFILE_KEY = 'clausemind_learner_profile_v1';
+
+const DEFAULT_LEARNER_PROFILE: LearnerProfile = {
+  bookTag: '大英 3',
+  targetLevel: 'B2',
+  preferredDomains: [],
+};
 
 const DEFAULT_CONFIG: ModelConfig = {
   provider: PROVIDER_PRESETS[0].id,
@@ -97,6 +106,15 @@ export function App() {
     }
   });
 
+  const [learnerProfile, setLearnerProfile] = useState<LearnerProfile>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_PROFILE_KEY);
+      return saved ? { ...DEFAULT_LEARNER_PROFILE, ...JSON.parse(saved) } : DEFAULT_LEARNER_PROFILE;
+    } catch {
+      return DEFAULT_LEARNER_PROFILE;
+    }
+  });
+
   // Single-sentence state
   const [demoIndex, setDemoIndex] = useState(0);
   const [input, setInput] = useState<string>(PRESET_ANALYSES[0].sentence);
@@ -108,6 +126,8 @@ export function App() {
 
   // Passage reader state
   const [passage, setPassage] = useState<PassageAnalysis>(DISCOVERY_ARTICLES[0].passage);
+  const [initialDifficultyVariant, setInitialDifficultyVariant] =
+    useState<DifficultyVariant>('original');
 
   // Loading & UI drawers/modals
   const [loading, setLoading] = useState(false);
@@ -142,6 +162,10 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(records));
   }, [records]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(learnerProfile));
+  }, [learnerProfile]);
 
   const nowStr = () =>
     new Date().toLocaleString('zh-CN', {
@@ -336,8 +360,12 @@ export function App() {
     }
   };
 
-  const handleOpenDiscoveryArticle = (article: DiscoveryArticle) => {
+  const handleOpenDiscoveryArticle = (
+    article: DiscoveryArticle,
+    initialVariant: DifficultyVariant = 'original'
+  ) => {
     setPassage(article.passage);
+    setInitialDifficultyVariant(initialVariant);
     setAppMode('passage');
   };
 
@@ -495,8 +523,15 @@ export function App() {
         <main className="mx-auto w-full max-w-[1140px] px-5 pt-7 sm:px-8">
           {appMode === 'discovery' ? (
             <DiscoveryHall
+              records={records}
+              vocabBook={vocabBook}
+              learnerProfile={learnerProfile}
+              onUpdateProfile={setLearnerProfile}
               onOpenArticle={handleOpenDiscoveryArticle}
-              onJumpToImport={() => setAppMode('passage')}
+              onJumpToImport={() => {
+                setInitialDifficultyVariant('original');
+                setAppMode('passage');
+              }}
               onJumpToSingleSentence={() => setAppMode('sentence')}
             />
           ) : appMode === 'sentence' ? (
@@ -638,7 +673,11 @@ export function App() {
           ) : appMode === 'passage' ? (
             <PassageReader
               passage={passage}
-              onChangePassage={setPassage}
+              initialDifficultyVariant={initialDifficultyVariant}
+              onChangePassage={(nextP) => {
+                setInitialDifficultyVariant('original');
+                setPassage(nextP);
+              }}
               config={config}
               vocabBook={vocabBook}
               onAddVocab={handleAddVocab}
