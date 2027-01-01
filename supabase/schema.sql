@@ -1,10 +1,24 @@
 -- ============================================================================
--- 《英语精读助手》Phase 3 · Supabase 数据库建表与权限策略 (SQL Editor 一键运行)
--- 包含 4 张核心表：profiles / articles / ai_cache / learning_records
+-- 《英语精读助手》Phase 3 · 独立 Schema (reading_assistant) 建表与权限脚本
+-- 完全隔离，绝不影响同一 Supabase 项目下原有 public schema 的任何表与触发器
 -- ============================================================================
 
+-- 0. 创建独立 Schema 并授予 API 角色访问权限
+create schema if not exists reading_assistant;
+
+grant usage on schema reading_assistant to anon, authenticated, service_role;
+grant all on all tables in schema reading_assistant to anon, authenticated, service_role;
+grant all on all routines in schema reading_assistant to anon, authenticated, service_role;
+grant all on all sequences in schema reading_assistant to anon, authenticated, service_role;
+alter default privileges in schema reading_assistant
+  grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema reading_assistant
+  grant all on routines to anon, authenticated, service_role;
+alter default privileges in schema reading_assistant
+  grant all on sequences to anon, authenticated, service_role;
+
 -- 1. 用户档案与角色表 (student / teacher)
-create table if not exists public.profiles (
+create table if not exists reading_assistant.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text,
   name text default '',
@@ -15,11 +29,11 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
--- 自动为新注册用户创建 profile 记录
-create or replace function public.handle_new_user()
+-- 独立触发器：绝不覆盖原项目 public.handle_new_user
+create or replace function reading_assistant.handle_new_user()
 returns trigger as $$
 begin
-  insert into public.profiles (id, email, name, student_no, class_name, role)
+  insert into reading_assistant.profiles (id, email, name, student_no, class_name, role)
   values (
     new.id,
     new.email,
@@ -33,22 +47,22 @@ begin
 end;
 $$ language plpgsql security definer;
 
-drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created
+drop trigger if exists on_auth_user_created_reading_assistant on auth.users;
+create trigger on_auth_user_created_reading_assistant
   after insert on auth.users
-  for each row execute procedure public.handle_new_user();
+  for each row execute procedure reading_assistant.handle_new_user();
 
 -- 辅助函数：判断当前登录用户是否为教师
-create or replace function public.is_teacher()
+create or replace function reading_assistant.is_teacher()
 returns boolean as $$
   select exists (
-    select 1 from public.profiles
+    select 1 from reading_assistant.profiles
     where id = auth.uid() and role = 'teacher'
   );
 $$ language sql security definer stable;
 
 -- 2. 精选拓展与外刊文章库（含教师待审核池 draft -> published）
-create table if not exists public.articles (
+create table if not exists reading_assistant.articles (
   id text primary key,
   title text not null,
   title_zh text not null default '',
@@ -72,10 +86,11 @@ create table if not exists public.articles (
   published_at timestamptz
 );
 
-create index if not exists idx_articles_status_pinned on public.articles (status, is_pinned desc, published_at desc);
+create index if not exists idx_ra_articles_status_pinned
+  on reading_assistant.articles (status, is_pinned desc, published_at desc);
 
 -- 3. 全站共享 AI 解析与查词缓存表（省 Token + 0ms 秒开）
-create table if not exists public.ai_cache (
+create table if not exists reading_assistant.ai_cache (
   cache_key text primary key,
   action text not null,
   article_id text,
@@ -83,10 +98,11 @@ create table if not exists public.ai_cache (
   created_at timestamptz not null default now()
 );
 
-create index if not exists idx_ai_cache_action on public.ai_cache (action);
+create index if not exists idx_ra_ai_cache_action
+  on reading_assistant.ai_cache (action);
 
 -- 4. 学生过程性学习留痕与生词本云端同步表
-create table if not exists public.learning_records (
+create table if not exists reading_assistant.learning_records (
   user_id uuid primary key references auth.users(id) on delete cascade,
   records_json jsonb not null default '{"sentences":[],"imitations":[],"quizzes":[]}'::jsonb,
   vocab_json jsonb not null default '[]'::jsonb,
@@ -104,49 +120,46 @@ create table if not exists public.learning_records (
 -- Row Level Security (RLS) 行级权限隔离策略
 -- ============================================================================
 
-alter table public.profiles enable row level security;
-alter table public.articles enable row level security;
-alter table public.ai_cache enable row level security;
-alter table public.learning_records enable row level security;
+alter table reading_assistant.profiles enable row level security;
+alter table reading_assistant.articles enable row level security;
+alter table reading_assistant.ai_cache enable row level security;
+alter table reading_assistant.learning_records enable row level security;
 
--- profiles: 本人可读写，教师可读全班
-drop policy if exists "profiles_select_self_or_teacher" on public.profiles;
-create policy "profiles_select_self_or_teacher" on public.profiles
-  for select using (auth.uid() = id or public.is_teacher());
+drop policy if exists "ra_profiles_select_self_or_teacher" on reading_assistant.profiles;
+create policy "ra_profiles_select_self_or_teacher" on reading_assistant.profiles
+  for select using (auth.uid() = id or reading_assistant.is_teacher());
 
-drop policy if exists "profiles_update_self" on public.profiles;
-create policy "profiles_update_self" on public.profiles
+drop policy if exists "ra_profiles_update_self" on reading_assistant.profiles;
+create policy "ra_profiles_update_self" on reading_assistant.profiles
   for update using (auth.uid() = id);
 
--- articles: 任何人(含免登录游客/评委)可读已上架文章；教师可读写全部(含待审核池)
-drop policy if exists "articles_select_published_or_teacher" on public.articles;
-create policy "articles_select_published_or_teacher" on public.articles
-  for select using (status = 'published' or public.is_teacher());
+drop policy if exists "ra_articles_select_published_or_teacher" on reading_assistant.articles;
+create policy "ra_articles_select_published_or_teacher" on reading_assistant.articles
+  for select using (status = 'published' or reading_assistant.is_teacher());
 
-drop policy if exists "articles_write_teacher_only" on public.articles;
-create policy "articles_write_teacher_only" on public.articles
-  for all using (public.is_teacher()) with check (public.is_teacher());
+drop policy if exists "ra_articles_write_teacher_only" on reading_assistant.articles;
+create policy "ra_articles_write_teacher_only" on reading_assistant.articles
+  for all using (reading_assistant.is_teacher()) with check (reading_assistant.is_teacher());
 
--- ai_cache: 任何人可读（写入由 Cloudflare Worker 使用 service_role 执行）
-drop policy if exists "ai_cache_public_read" on public.ai_cache;
-create policy "ai_cache_public_read" on public.ai_cache
+drop policy if exists "ra_ai_cache_public_read" on reading_assistant.ai_cache;
+create policy "ra_ai_cache_public_read" on reading_assistant.ai_cache
   for select using (true);
 
--- learning_records: 学生只能读写自己的记录，教师可读全班学情用于看板
-drop policy if exists "learning_records_select_self_or_teacher" on public.learning_records;
-create policy "learning_records_select_self_or_teacher" on public.learning_records
-  for select using (auth.uid() = user_id or public.is_teacher());
+drop policy if exists "ra_learning_records_select_self_or_teacher" on reading_assistant.learning_records;
+create policy "ra_learning_records_select_self_or_teacher" on reading_assistant.learning_records
+  for select using (auth.uid() = user_id or reading_assistant.is_teacher());
 
-drop policy if exists "learning_records_upsert_self" on public.learning_records;
-create policy "learning_records_upsert_self" on public.learning_records
+drop policy if exists "ra_learning_records_upsert_self" on reading_assistant.learning_records;
+create policy "ra_learning_records_upsert_self" on reading_assistant.learning_records
   for insert with check (auth.uid() = user_id);
 
-drop policy if exists "learning_records_update_self" on public.learning_records;
-create policy "learning_records_update_self" on public.learning_records
+drop policy if exists "ra_learning_records_update_self" on reading_assistant.learning_records;
+create policy "ra_learning_records_update_self" on reading_assistant.learning_records
   for update using (auth.uid() = user_id);
 
 -- ============================================================================
--- 【教师账号提权命令】
--- 注册完你的教师账号后，在 SQL Editor 运行下面这一行（把邮箱替换成你的登录邮箱）：
--- update public.profiles set role = 'teacher' where email = '你的教师邮箱@example.com';
+-- 【最后 2 步提醒】
+-- 1) 在 Supabase 控制台：Project Settings -> Data API -> Exposed schemas 中添加 reading_assistant 并保存。
+-- 2) 注册完教师账号后，执行下面这行提权（把邮箱替换成你的登录邮箱）：
+--    update reading_assistant.profiles set role = 'teacher' where email = '你的教师邮箱@example.com';
 -- ============================================================================

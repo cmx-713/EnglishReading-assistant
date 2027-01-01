@@ -16,8 +16,12 @@ const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | und
 
 export const isSupabaseReady = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
-export const supabase: SupabaseClient | null = isSupabaseReady
-  ? createClient(SUPABASE_URL!, SUPABASE_ANON_KEY!)
+export const SUPABASE_SCHEMA = 'reading_assistant';
+
+export const supabase: SupabaseClient<any, 'reading_assistant'> | null = isSupabaseReady
+  ? createClient(SUPABASE_URL!, SUPABASE_ANON_KEY!, {
+      db: { schema: SUPABASE_SCHEMA },
+    })
   : null;
 
 export interface UserSessionProfile {

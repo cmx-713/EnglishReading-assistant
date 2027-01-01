@@ -13,11 +13,15 @@ function restBase(env: SupabaseEnv): string {
   return `${env.SUPABASE_URL!.replace(/\/+$/, '')}/rest/v1`;
 }
 
+const SUPABASE_SCHEMA = 'reading_assistant';
+
 function serviceHeaders(env: SupabaseEnv, extra?: Record<string, string>): Record<string, string> {
   return {
     apikey: env.SUPABASE_SERVICE_ROLE_KEY!,
     Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY!}`,
     'Content-Type': 'application/json',
+    'Accept-Profile': SUPABASE_SCHEMA,
+    'Content-Profile': SUPABASE_SCHEMA,
     ...extra,
   };
 }
