@@ -327,6 +327,35 @@ export const PassageReader: React.FC<Props> = ({
   const isSavedWord = (w: string) =>
     vocabBook.some((v) => v.word.toLowerCase() === w.toLowerCase());
 
+  // Unmastered vocab set for cross-text incidental re-encounter highlighting
+  const reviewVocabSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const v of vocabBook) {
+      if (!v.mastered && v.word.trim().length >= 3) {
+        set.add(v.word.trim().toLowerCase());
+      }
+    }
+    return set;
+  }, [vocabBook]);
+
+  const isReviewReencounter = (rawWord: string, lemma?: string): boolean => {
+    if (reviewVocabSet.size === 0) return false;
+    const lower = rawWord.toLowerCase();
+    if (reviewVocabSet.has(lower)) return true;
+    if (lemma && reviewVocabSet.has(lemma.toLowerCase())) return true;
+    const stems = [
+      lower.replace(/ies$/, 'y'),
+      lower.replace(/ied$/, 'y'),
+      lower.replace(/es$/, ''),
+      lower.replace(/s$/, ''),
+      lower.replace(/ing$/, ''),
+      lower.replace(/ing$/, 'e'),
+      lower.replace(/ed$/, ''),
+      lower.replace(/ed$/, 'e'),
+    ];
+    return stems.some((st) => st.length >= 3 && reviewVocabSet.has(st));
+  };
+
   const speak = (text: string, rate = speechRate, targetKey?: string) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     if (targetKey && speakingTarget === targetKey) {
@@ -658,6 +687,7 @@ export const PassageReader: React.FC<Props> = ({
       const attitudeTip = highlightLogicAttitude ? ATTITUDE_MARKERS[lower] : undefined;
       const meta = lookupCefrWord(part);
       const showCefr = meta && CEFR_ORDER[meta.cefr] >= minOrder;
+      const isReencounter = isReviewReencounter(part, meta?.lemma);
       const isCurrentlySelectedWord =
         activeWord?.sentence.id === sent.id &&
         activeWord.surfaceWord.toLowerCase() === lower;
@@ -666,6 +696,8 @@ export const PassageReader: React.FC<Props> = ({
         'cursor-pointer rounded-[3px] px-0.5 transition-colors hover:bg-[#EFEEEB] ';
       if (isCurrentlySelectedWord) {
         wordClass += 'bg-[#FCDBD6]/85 font-medium text-[#872016]';
+      } else if (isReencounter) {
+        wordClass += 'bg-[#FEF3C7]/85 border-b border-[#D97706]/70 font-medium text-[#92400E]';
       } else if (isLogic) {
         wordClass += 'font-semibold text-[#872016]';
       } else if (attitudeTip) {
@@ -674,13 +706,15 @@ export const PassageReader: React.FC<Props> = ({
         wordClass += CEFR_UNDERLINE_STYLES[meta.cefr];
       }
 
-      const tooltip = attitudeTip
-        ? `态度信号词：${attitudeTip}${meta ? ` | ${meta.cefr} · ${meta.meaning}` : ''}`
-        : isLogic
-          ? '逻辑衔接词（重点关注句间转折/因果）'
-          : showCefr && meta
-            ? `${meta.cefr} · ${meta.meaning}`
-            : '点击在右侧查看释义与例句';
+      const tooltip = isReencounter
+        ? `生词本待复习词 · 跨文本重遇，点击快速核对释义`
+        : attitudeTip
+          ? `态度信号词：${attitudeTip}${meta ? ` | ${meta.cefr} · ${meta.meaning}` : ''}`
+          : isLogic
+            ? '逻辑衔接词（重点关注句间转折/因果）'
+            : showCefr && meta
+              ? `${meta.cefr} · ${meta.meaning}`
+              : '点击在右侧查看释义与例句';
 
       return (
         <span
