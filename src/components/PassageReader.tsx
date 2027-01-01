@@ -255,7 +255,7 @@ export const PassageReader: React.FC<Props> = ({
   const activeDifficultyNote =
     difficultyVariant === 'original' ? null : adaptedCache[difficultyVariant]?.noteZh || null;
 
-  const { textbookHits, cidarenCount } = useMemo(
+  const { textbookHits } = useMemo(
     () => extractPassageTextbookHits(activeParagraphs),
     [activeParagraphs, textbookReady]
   );
@@ -1276,8 +1276,7 @@ export const PassageReader: React.FC<Props> = ({
                   {textbookHits.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       <span className="text-[11.5px] font-medium text-[#0F766E]">
-                        课本词复现（{textbookHits.length}
-                        {cidarenCount > 0 ? ` · 词达人 ${cidarenCount}` : ''}）
+                        课本词复现（{textbookHits.length}）
                       </span>
                       {textbookHits.slice(0, 8).map((item) => (
                         <button
