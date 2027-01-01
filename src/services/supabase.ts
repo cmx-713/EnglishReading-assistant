@@ -216,6 +216,7 @@ export function mapCloudRowToDiscoveryArticle(row: CloudArticleRow): DiscoveryAr
     readingMinutes,
     wordCount,
     sourceLabel: row.source_name || '开放源外刊',
+    isPinned: Boolean(row.is_pinned),
     keyExpressions: Array.isArray(row.key_expressions) ? row.key_expressions : [],
     passage: {
       id: row.id,

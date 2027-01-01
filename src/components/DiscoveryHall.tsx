@@ -237,7 +237,11 @@ export const DiscoveryHall: React.FC<Props> = ({
                         {article.cefrLevel}
                       </span>
                     </div>
-                    <span className="text-[#8B716D]">{article.sourceLabel}</span>
+                    {article.isPinned && (
+                      <span className="rounded-md bg-[#FCDBD6]/60 px-2 py-0.5 text-[10.5px] font-semibold text-[#872016]">
+                        置顶
+                      </span>
+                    )}
                   </div>
                   <h3 className="font-english text-[16.5px] font-semibold leading-snug text-[#1A1C1A] transition group-hover:text-[#872016]">
                     {article.title}
@@ -393,7 +397,11 @@ export const DiscoveryHall: React.FC<Props> = ({
                         {article.cefrLevel}
                       </span>
                     </div>
-                    <span className="text-[11px] text-[#8B716D]">{article.sourceLabel}</span>
+                    {article.isPinned && (
+                      <span className="rounded-md bg-[#FCDBD6]/60 px-2 py-0.5 text-[10.5px] font-semibold text-[#872016]">
+                        置顶
+                      </span>
+                    )}
                   </div>
 
                   {/* Editorial Hook & Titles */}

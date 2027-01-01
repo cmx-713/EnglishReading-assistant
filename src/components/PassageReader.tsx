@@ -82,6 +82,49 @@ interface Props {
 
 type CefrFilter = 'OFF' | 'B1' | 'B2' | 'C1' | 'C2';
 
+const QUIZ_STATE_STORAGE_KEY = 'clausemind_passage_quiz_state_v1';
+
+interface SavedPassageQuizState {
+  quizOpen: boolean;
+  quizTab: 'reading' | 'cloze';
+  quizList: PassageQuizQuestion[];
+  selectedAnswers: Record<string, number>;
+  quizSubmitted: boolean;
+  clozeList: PassageClozeQuestion[];
+  clozeAnswers: Record<string, string>;
+  clozeSubmitted: boolean;
+}
+
+function getQuizStorageKey(p: PassageAnalysis): string {
+  return (p.id || p.title || 'default').trim().toLowerCase();
+}
+
+function readAllSavedQuizStates(): Record<string, SavedPassageQuizState> {
+  try {
+    const raw = localStorage.getItem(QUIZ_STATE_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function loadSavedQuizState(p: PassageAnalysis): SavedPassageQuizState | null {
+  const all = readAllSavedQuizStates();
+  return all[getQuizStorageKey(p)] || null;
+}
+
+function savePassageQuizState(p: PassageAnalysis, state: SavedPassageQuizState): void {
+  const all = readAllSavedQuizStates();
+  all[getQuizStorageKey(p)] = state;
+  const entries = Object.entries(all);
+  const trimmed = entries.length > 40 ? Object.fromEntries(entries.slice(-40)) : all;
+  try {
+    localStorage.setItem(QUIZ_STATE_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 interface ActiveWordState {
   surfaceWord: string;
   meta: CefrWordMeta | null;
@@ -150,18 +193,33 @@ export const PassageReader: React.FC<Props> = ({
   const [miniTab, setMiniTab] = useState<'trunk' | 'modifiers' | 'sense'>('modifiers');
   const [copiedExample, setCopiedExample] = useState(false);
 
-  // Quiz & Cloze state
-  const [quizOpen, setQuizOpen] = useState(false);
-  const [quizTab, setQuizTab] = useState<'reading' | 'cloze'>('reading');
+  // Quiz & Cloze state (persisted per passage in localStorage)
+  const initialQuizState = useMemo(() => loadSavedQuizState(passage), [passage.id, passage.title]);
+  const [quizOpen, setQuizOpen] = useState(() => Boolean(initialQuizState?.quizOpen));
+  const [quizTab, setQuizTab] = useState<'reading' | 'cloze'>(
+    () => initialQuizState?.quizTab || 'reading'
+  );
   const [quizLoading, setQuizLoading] = useState(false);
-  const [quizList, setQuizList] = useState<PassageQuizQuestion[]>([]);
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
-  const [quizSubmitted, setQuizSubmitted] = useState(false);
+  const [quizList, setQuizList] = useState<PassageQuizQuestion[]>(
+    () => initialQuizState?.quizList || []
+  );
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>(
+    () => initialQuizState?.selectedAnswers || {}
+  );
+  const [quizSubmitted, setQuizSubmitted] = useState(
+    () => Boolean(initialQuizState?.quizSubmitted)
+  );
   const [evidenceSentenceId, setEvidenceSentenceId] = useState<string | null>(null);
 
-  const [clozeList, setClozeList] = useState<PassageClozeQuestion[]>([]);
-  const [clozeAnswers, setClozeAnswers] = useState<Record<string, string>>({});
-  const [clozeSubmitted, setClozeSubmitted] = useState(false);
+  const [clozeList, setClozeList] = useState<PassageClozeQuestion[]>(
+    () => initialQuizState?.clozeList || []
+  );
+  const [clozeAnswers, setClozeAnswers] = useState<Record<string, string>>(
+    () => initialQuizState?.clozeAnswers || {}
+  );
+  const [clozeSubmitted, setClozeSubmitted] = useState(
+    () => Boolean(initialQuizState?.clozeSubmitted)
+  );
 
   const activeParagraphs = useMemo(() => {
     if (difficultyVariant === 'original') return passage.paragraphs;
@@ -184,11 +242,58 @@ export const PassageReader: React.FC<Props> = ({
     setSelectedSentence(null);
     setActiveWord(null);
     setRevealedWords({});
+    setEvidenceSentenceId(null);
+
+    const saved = loadSavedQuizState(passage);
+    if (saved) {
+      setQuizOpen(saved.quizOpen);
+      setQuizTab(saved.quizTab);
+      setQuizList(saved.quizList);
+      setSelectedAnswers(saved.selectedAnswers);
+      setQuizSubmitted(saved.quizSubmitted);
+      setClozeList(saved.clozeList);
+      setClozeAnswers(saved.clozeAnswers);
+      setClozeSubmitted(saved.clozeSubmitted);
+    } else {
+      setQuizOpen(false);
+      setQuizTab('reading');
+      setQuizList([]);
+      setSelectedAnswers({});
+      setQuizSubmitted(false);
+      setClozeList([]);
+      setClozeAnswers({});
+      setClozeSubmitted(false);
+    }
+
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
     setSpeakingTarget(null);
   }, [passage.rawText, passage.id, initialDifficultyVariant]);
+
+  useEffect(() => {
+    if (quizList.length === 0 && clozeList.length === 0) return;
+    savePassageQuizState(passage, {
+      quizOpen,
+      quizTab,
+      quizList,
+      selectedAnswers,
+      quizSubmitted,
+      clozeList,
+      clozeAnswers,
+      clozeSubmitted,
+    });
+  }, [
+    passage,
+    quizOpen,
+    quizTab,
+    quizList,
+    selectedAnswers,
+    quizSubmitted,
+    clozeList,
+    clozeAnswers,
+    clozeSubmitted,
+  ]);
 
   const allSentences = useMemo(
     () => activeParagraphs.flatMap((p) => p.sentences),

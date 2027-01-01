@@ -202,6 +202,7 @@ export interface DiscoveryArticle {
   readingMinutes: number;
   wordCount: number;
   sourceLabel: string;
+  isPinned?: boolean;
   keyExpressions: string[];
   passage: PassageAnalysis;
 }
