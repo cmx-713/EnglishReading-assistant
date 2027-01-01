@@ -43,6 +43,7 @@ import {
   CEFR_ORDER,
   CEFR_UNDERLINE_STYLES,
   CefrWordMeta,
+  formatExamLevel,
   getExamTagForCefr,
   LOGIC_MARKERS,
   lookupCefrWord,
@@ -709,11 +710,11 @@ export const PassageReader: React.FC<Props> = ({
       const tooltip = isReencounter
         ? `生词本待复习词 · 跨文本重遇，点击快速核对释义`
         : attitudeTip
-          ? `态度信号词：${attitudeTip}${meta ? ` | ${meta.cefr} · ${meta.meaning}` : ''}`
+          ? `态度信号词：${attitudeTip}${meta ? ` | ${formatExamLevel(meta.cefr)} · ${meta.meaning}` : ''}`
           : isLogic
             ? '逻辑衔接词（重点关注句间转折/因果）'
             : showCefr && meta
-              ? `${meta.cefr} · ${meta.meaning}`
+              ? `${formatExamLevel(meta.cefr)} · ${meta.meaning}`
               : '点击在右侧查看释义与例句';
 
       return (
@@ -1458,7 +1459,7 @@ export const PassageReader: React.FC<Props> = ({
                           <span>词测 {idx + 1}</span>
                           <span>·</span>
                           <span>
-                            {item.pos} · {item.cefr}
+                            {item.pos} · {formatExamLevel(item.cefr)}
                           </span>
                         </div>
 
@@ -1613,10 +1614,10 @@ export const PassageReader: React.FC<Props> = ({
                         <span className="text-[#8B716D]">{activeWord.meta.phonetic}</span>
                       )}
                       <span className="text-[#436654]">
-                        {activeWord.meta.pos} · {activeWord.meta.cefr}
+                        {activeWord.meta.pos} · {formatExamLevel(activeWord.meta.cefr)}
                       </span>
                       {getExamTagForCefr(activeWord.meta.cefr, activeWord.meta.lemma) && (
-                        <span className="text-[#436654]">
+                        <span className="text-[#872016]">
                           · {getExamTagForCefr(activeWord.meta.cefr, activeWord.meta.lemma)}
                         </span>
                       )}
@@ -2011,8 +2012,8 @@ export const PassageReader: React.FC<Props> = ({
                             <span className="font-english text-[15px] font-semibold text-[#1A1C1A]">
                               {meta.lemma}
                             </span>
-                            <span className="font-mono-num text-[11px] text-[#436654]">
-                              {meta.cefr}
+                            <span className="text-[11px] text-[#436654]">
+                              {formatExamLevel(meta.cefr)}
                               {examTag ? ` · ${examTag}` : ''}
                             </span>
                           </div>

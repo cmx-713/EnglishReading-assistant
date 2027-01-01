@@ -971,12 +971,17 @@ export const ATTITUDE_MARKERS: Record<string, string> = {
   quietly: '强调潜移默化（悄然地）',
 };
 
+export function formatExamLevel(cefr: CefrLevel): string {
+  if (cefr === 'A1' || cefr === 'A2') return '基础';
+  if (cefr === 'B1') return '基础/大一';
+  if (cefr === 'B2') return '四级核心';
+  if (cefr === 'C1') return '六级核心';
+  return '考研拔高';
+}
+
 export function getExamTagForCefr(cefr: CefrLevel, lemma: string): string | undefined {
   const familiarNewMeaning = new Set(['draft', 'argument', 'cultivate', 'address', 'observe', 'credit', 'engage']);
   if (familiarNewMeaning.has(lemma.toLowerCase())) return '熟词僻义';
-  if (cefr === 'C2') return '考研拔高';
-  if (cefr === 'C1') return '考研核心';
-  if (cefr === 'B2') return 'CET-6 核心';
   return undefined;
 }
 

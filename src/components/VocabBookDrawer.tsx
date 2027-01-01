@@ -17,7 +17,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { CefrLevel, ModelConfig, SavedVocabEntry } from '../types';
-import { getExamTagForCefr, lookupCefrWord } from '../utils/cefr';
+import { formatExamLevel, getExamTagForCefr, lookupCefrWord } from '../utils/cefr';
 import {
   checkVocabSentenceUsage,
   generateVocabBookDrill,
@@ -280,8 +280,8 @@ export const VocabBookPage: React.FC<Props> = ({
             className="flex min-h-[290px] cursor-pointer flex-col justify-between rounded-2xl border border-[#E3E2E0] bg-white p-8 shadow-[0_6px_24px_rgba(26,28,26,0.05)] transition hover:border-[#872016]/45"
           >
             <div className="flex items-center justify-between">
-              <span className="font-mono-num rounded-md bg-[#F4F3F1] px-2.5 py-1 text-xs font-medium text-[#436654]">
-                {currentFlashcard.pos} · {currentFlashcard.cefr}
+              <span className="rounded-md bg-[#F4F3F1] px-2.5 py-1 text-xs font-medium text-[#436654]">
+                {currentFlashcard.pos} · {formatExamLevel(currentFlashcard.cefr)}
               </span>
               <button
                 type="button"
@@ -661,13 +661,13 @@ export const VocabBookPage: React.FC<Props> = ({
           <select
             value={cefrFilter}
             onChange={(e) => setCefrFilter(e.target.value as 'ALL' | CefrLevel)}
-            className="font-mono-num rounded-lg border border-[#E3E2E0] bg-white px-2.5 py-1 text-xs font-medium text-[#1A1C1A] outline-none focus:border-[#872016]"
+            className="rounded-lg border border-[#E3E2E0] bg-white px-2.5 py-1 text-xs font-medium text-[#1A1C1A] outline-none focus:border-[#872016]"
           >
-            <option value="ALL">全部 CEFR</option>
-            <option value="B1">B1</option>
-            <option value="B2">B2</option>
-            <option value="C1">C1</option>
-            <option value="C2">C2</option>
+            <option value="ALL">全部难度</option>
+            <option value="B1">基础/大一</option>
+            <option value="B2">四级核心</option>
+            <option value="C1">六级核心</option>
+            <option value="C2">考研拔高</option>
           </select>
         </div>
       </div>
@@ -675,7 +675,7 @@ export const VocabBookPage: React.FC<Props> = ({
       {/* Main Two-Column Vocabulary Workspace */}
       {items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[#E3E2E0] bg-white py-20 text-center text-xs text-[#8B716D]">
-          生词本还是空的。在「单句精析」或「篇章伴读」中点击任意 CEFR 生词即可一键收藏。
+          生词本还是空的。在「单句精析」或「篇章伴读」中点击任意生词即可一键收藏。
         </div>
       ) : (
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_360px]">
@@ -701,8 +701,8 @@ export const VocabBookPage: React.FC<Props> = ({
                         <span className="font-english text-[16.5px] font-semibold text-[#1A1C1A]">
                           {item.word}
                         </span>
-                        <span className="font-mono-num text-xs text-[#436654]">
-                          {item.pos} · {item.cefr}
+                        <span className="text-xs text-[#436654]">
+                          {item.pos} · {formatExamLevel(item.cefr)}
                         </span>
                       </div>
                       <p className="mt-0.5 truncate text-xs text-[#58413E]">
@@ -758,10 +758,10 @@ export const VocabBookPage: React.FC<Props> = ({
                         <span className="text-[#8B716D]">{activeItem.phonetic}</span>
                       )}
                       <span className="text-[#436654]">
-                        {activeItem.pos} · {activeItem.cefr}
+                        {activeItem.pos} · {formatExamLevel(activeItem.cefr)}
                       </span>
                       {getExamTagForCefr(activeItem.cefr, activeItem.word) && (
-                        <span className="text-[#436654]">
+                        <span className="text-[#872016]">
                           · {getExamTagForCefr(activeItem.cefr, activeItem.word)}
                         </span>
                       )}
