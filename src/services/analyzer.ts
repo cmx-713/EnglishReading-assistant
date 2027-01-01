@@ -1012,7 +1012,7 @@ export async function generatePassageCloze(
   return buildOfflineCloze();
 }
 
-const WORD_CACHE_KEY = 'clausemind_word_cache_v2';
+const WORD_CACHE_KEY = 'clausemind_word_cache_v3';
 const memoryWordCache = new Map<string, CefrWordMeta>();
 const inflightWordLookups = new Map<string, Promise<CefrWordMeta>>();
 
@@ -1107,8 +1107,8 @@ export async function lookupWordDetail(
 
   const reqPromise = (async (): Promise<CefrWordMeta> => {
     try {
-      const prompt = `你是权威牛津英语学习词典助手。请给出单词尽量完整的全部常见词性与主要中文含义、3 组高频常见搭配以及 1 句自然双语例句。严格返回紧凑 JSON：
-{"lemma":"词元","cefr":"A1|A2|B1|B2|C1|C2","pos":"n. / v.","phonetic":"英 /.../ 美 /.../","meaning":"尽量包含全部常见词性与含义","collocations":[{"en":"搭配1","zh":"中文"},{"en":"搭配2","zh":"中文"},{"en":"搭配3","zh":"中文"}],"exampleEn":"简短地道例句","exampleZh":"中文译文"}`;
+      const prompt = `你是权威牛津英语学习词典助手。请给出单词尽量完整的全部常见词性与主要中文含义、3-4 个英文同义替换词、3 组高频常见搭配以及 1 句简短通用双语例句（10-14词）。严格返回紧凑 JSON：
+{"lemma":"词元","cefr":"A1|A2|B1|B2|C1|C2","pos":"n. / v.","phonetic":"英 /.../ 美 /.../","meaning":"尽量包含全部常见词性与含义","synonyms":["近义词1","近义词2","近义词3"],"collocations":[{"en":"搭配1","zh":"中文"},{"en":"搭配2","zh":"中文"},{"en":"搭配3","zh":"中文"}],"exampleEn":"简短通用例句","exampleZh":"中文译文"}`;
       const raw = await callAiTask(
         config,
         'lookup_word',
@@ -1122,6 +1122,12 @@ export async function lookupWordDetail(
       const parsed = JSON.parse(extractJson(raw));
       const validLevels: CefrLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
       const cefr: CefrLevel = validLevels.includes(parsed.cefr) ? parsed.cefr : 'B1';
+      const synonyms = Array.isArray(parsed.synonyms)
+        ? parsed.synonyms
+            .filter((s: unknown) => typeof s === 'string' && s.trim().length > 0)
+            .slice(0, 5)
+            .map((s: string) => s.trim())
+        : undefined;
       const collocations = Array.isArray(parsed.collocations)
         ? parsed.collocations
             .filter((c: { en?: unknown; zh?: unknown }) => c && typeof c.en === 'string')
@@ -1134,6 +1140,7 @@ export async function lookupWordDetail(
         pos: parsed.pos || 'word',
         phonetic: parsed.phonetic || '',
         meaning: parsed.meaning || '暂无释义',
+        synonyms,
         collocations,
         exampleEn: parsed.exampleEn || contextSentence,
         exampleZh: parsed.exampleZh || '',
@@ -1287,6 +1294,7 @@ export interface VocabDrillQuestion {
   targetWord: string;
   meaning: string;
   sentenceWithBlank: string;
+  translationZh?: string;
   options: string[];
   clue: string;
 }
@@ -1330,6 +1338,7 @@ export async function generateVocabBookDrill(
         targetWord: item.word,
         meaning: item.meaning,
         sentenceWithBlank: blanked,
+        translationZh: dictHit?.exampleZh || '',
         options,
         clue: `结合语境与词性（${item.pos}），此处需填入表示“${item.meaning}”的 ${item.word}。`,
       };
@@ -1343,9 +1352,9 @@ export async function generateVocabBookDrill(
     const wordPromptText = targetList
       .map((w, i) => `${i + 1}. ${w.word} (${w.pos}) - ${w.meaning}`)
       .join('\n');
-    const directPrompt = `你是大学英语词汇巩固命题助手。请用下列学生生词本中的目标词，命制 ${targetList.length} 道「全新迁移语境选词填空」题（每题 1 句 12-18 词的全新英文例句，目标词处用 "_____" 替代，4 个同词性选项含正确答案，写 1 句大白话搭配提示 clue）。
+    const directPrompt = `你是大学英语词汇巩固命题助手。请用下列学生生词本中的目标词，命制 ${targetList.length} 道「全新迁移语境选词填空」题（每题 1 句 12-18 词的全新英文例句，目标词处用 "_____" 替代，4 个同词性选项含正确答案，附整句参考中文译文 translationZh 和大白话搭配提示 clue）。
 严格返回 JSON：
-{"questions":[{"id":"vd-1","targetWord":"正确答案","meaning":"中文释义","sentenceWithBlank":"含 _____ 的全新例句","options":["词1","词2","词3","词4"],"clue":"搭配与语境线索"}]}`;
+{"questions":[{"id":"vd-1","targetWord":"正确答案","meaning":"中文释义","sentenceWithBlank":"含 _____ 的全新例句","translationZh":"填入答案后的整句中文译文","options":["词1","词2","词3","词4"],"clue":"搭配与语境线索"}]}`;
     const raw = await callAiTask(
       config,
       'vocab_drill',

@@ -1593,6 +1593,15 @@ export const PassageReader: React.FC<Props> = ({
                     </p>
                   </div>
 
+                  {activeWord.meta.synonyms && activeWord.meta.synonyms.length > 0 && (
+                    <div>
+                      <div className="mb-1 text-xs text-[#8B716D]">同义替换</div>
+                      <p className="font-english text-[13.5px] leading-relaxed text-[#436654]">
+                        {activeWord.meta.synonyms.join(', ')}
+                      </p>
+                    </div>
+                  )}
+
                   {activeWord.meta.collocations && activeWord.meta.collocations.length > 0 && (
                     <div>
                       <div className="mb-1.5 text-xs text-[#8B716D]">常见搭配</div>

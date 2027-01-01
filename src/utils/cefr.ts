@@ -7,6 +7,7 @@ export interface CefrWordMeta {
   pos: string;
   phonetic: string;
   meaning: string;
+  synonyms?: string[];
   collocations?: Array<{ en: string; zh: string }>;
   exampleEn: string;
   exampleZh: string;

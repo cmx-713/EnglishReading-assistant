@@ -320,34 +320,50 @@ export const VocabBookPage: React.FC<Props> = ({
                   const cachedMeta =
                     lookupCefrWord(currentFlashcard.word) ||
                     getCachedWordMeta(currentFlashcard.word.toLowerCase());
-                  if (cachedMeta?.collocations && cachedMeta.collocations.length > 0) {
-                    return (
-                      <div>
-                        <div className="mb-1 text-xs text-[#8B716D]">常见搭配</div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {cachedMeta.collocations.map((c, idx) => (
-                            <span
-                              key={idx}
-                              className="rounded-md bg-[#FAF9F6] px-2.5 py-1 text-xs text-[#1A1C1A] ring-1 ring-[#E3E2E0]"
-                            >
-                              <strong className="font-english">{c.en}</strong>
-                              {c.zh ? `（${c.zh}）` : ''}
-                            </span>
-                          ))}
+                  const universalEn = cachedMeta?.exampleEn || currentFlashcard.contextSentence;
+                  const universalZh = cachedMeta?.exampleZh || '';
+                  return (
+                    <>
+                      {cachedMeta?.synonyms && cachedMeta.synonyms.length > 0 && (
+                        <div>
+                          <div className="mb-1 text-xs text-[#8B716D]">同义替换</div>
+                          <p className="font-english text-[14px] leading-relaxed text-[#436654]">
+                            {cachedMeta.synonyms.join(', ')}
+                          </p>
                         </div>
-                      </div>
-                    );
-                  }
-                  return null;
+                      )}
+                      {cachedMeta?.collocations && cachedMeta.collocations.length > 0 && (
+                        <div>
+                          <div className="mb-1 text-xs text-[#8B716D]">常见搭配</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {cachedMeta.collocations.map((c, idx) => (
+                              <span
+                                key={idx}
+                                className="rounded-md bg-[#FAF9F6] px-2.5 py-1 text-xs text-[#1A1C1A] ring-1 ring-[#E3E2E0]"
+                              >
+                                <strong className="font-english">{c.en}</strong>
+                                {c.zh ? `（${c.zh}）` : ''}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {universalEn && (
+                        <div className="border-l-2 border-[#436654] pl-3">
+                          <div className="mb-0.5 text-[11px] text-[#8B716D]">通用例句</div>
+                          <p className="font-english text-[14px] leading-relaxed text-[#1A1C1A]">
+                            {universalEn}
+                          </p>
+                          {universalZh && (
+                            <p className="mt-1 text-xs leading-relaxed text-[#58413E]">
+                              {universalZh}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  );
                 })()}
-                {currentFlashcard.contextSentence && (
-                  <div className="border-l-2 border-[#436654] pl-3">
-                    <div className="mb-0.5 text-[11px] text-[#8B716D]">原句语境</div>
-                    <p className="font-english text-[13.5px] leading-relaxed text-[#58413E]">
-                      {currentFlashcard.contextSentence}
-                    </p>
-                  </div>
-                )}
               </div>
             )}
 
@@ -520,6 +536,9 @@ export const VocabBookPage: React.FC<Props> = ({
                               </button>
                             )}
                           </div>
+                          {q.translationZh && (
+                            <p className="text-[#1A1C1A]">参考译文：{q.translationZh}</p>
+                          )}
                           <p className="text-[#58413E]">{q.clue}</p>
                         </div>
                       )}

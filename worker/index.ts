@@ -269,8 +269,8 @@ function buildMessagesForAction(body: AiRequestBody):
         jsonMode: true,
         useVision: false,
         temperature: 0.1,
-        maxTokens: 320,
-        cacheSignature: `word_v2:${word.toLowerCase()}`,
+        maxTokens: 360,
+        cacheSignature: `word_v3:${word.toLowerCase()}`,
       };
     }
 
