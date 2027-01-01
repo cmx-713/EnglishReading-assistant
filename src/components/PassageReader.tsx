@@ -20,6 +20,7 @@ import {
   Loader2,
   MapPin,
   MessageSquareText,
+  Pause,
   Play,
   Sparkles,
   Square,
@@ -51,7 +52,12 @@ import {
   splitTextWithPhrases,
 } from '../utils/cefr';
 import { parseArticleFile } from '../utils/fileImporter';
-import { speakNaturalEnglish, stopAllSpeech } from '../utils/speech';
+import {
+  pauseSpeech,
+  resumeSpeech,
+  speakNaturalEnglish,
+  stopAllSpeech,
+} from '../utils/speech';
 import {
   adaptPassageDifficulty,
   analyzePassage,
@@ -168,6 +174,7 @@ export const PassageReader: React.FC<Props> = ({
   // Audio playback state (full passage & per-paragraph, British English only)
   const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [speakingTarget, setSpeakingTarget] = useState<string | null>(null);
+  const [isSpeechPaused, setIsSpeechPaused] = useState(false);
 
   // Vocab mask self-test state (anti-passive reading)
   const [maskVocabMeanings, setMaskVocabMeanings] = useState(false);
@@ -365,32 +372,57 @@ export const PassageReader: React.FC<Props> = ({
     if (targetKey && speakingTarget === targetKey) {
       stopAllSpeech();
       setSpeakingTarget(null);
+      setIsSpeechPaused(false);
       return;
     }
+    setIsSpeechPaused(false);
     if (targetKey) setSpeakingTarget(targetKey);
     speakNaturalEnglish(text, {
       rate,
       onEnd: () => {
-        if (targetKey) setSpeakingTarget((curr) => (curr === targetKey ? null : curr));
+        if (targetKey) {
+          setSpeakingTarget((curr) => (curr === targetKey ? null : curr));
+          setIsSpeechPaused(false);
+        }
       },
       onError: () => {
-        if (targetKey) setSpeakingTarget((curr) => (curr === targetKey ? null : curr));
+        if (targetKey) {
+          setSpeakingTarget((curr) => (curr === targetKey ? null : curr));
+          setIsSpeechPaused(false);
+        }
       },
     });
   };
 
-  const handlePlayFullPassage = () => {
+  const handlePlayPauseFullPassage = () => {
+    if (speakingTarget === 'full-passage') {
+      if (isSpeechPaused) {
+        if (resumeSpeech(speechRate)) {
+          setIsSpeechPaused(false);
+          return;
+        }
+      } else {
+        if (pauseSpeech()) {
+          setIsSpeechPaused(true);
+          return;
+        }
+      }
+    }
+
     const fullText = activeParagraphs
       .map((p) => p.sentences.map((s) => s.text).join(' '))
       .join(' ');
     setSpeakingTarget('full-passage');
+    setIsSpeechPaused(false);
     speakNaturalEnglish(fullText, {
       rate: speechRate,
       onEnd: () => {
         setSpeakingTarget((curr) => (curr === 'full-passage' ? null : curr));
+        setIsSpeechPaused(false);
       },
       onError: () => {
         setSpeakingTarget((curr) => (curr === 'full-passage' ? null : curr));
+        setIsSpeechPaused(false);
       },
     });
   };
@@ -398,6 +430,7 @@ export const PassageReader: React.FC<Props> = ({
   const handleStopSpeech = () => {
     stopAllSpeech();
     setSpeakingTarget(null);
+    setIsSpeechPaused(false);
   };
 
   const handleSwitchDifficulty = async (target: DifficultyVariant) => {
@@ -1051,16 +1084,36 @@ export const PassageReader: React.FC<Props> = ({
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={handlePlayFullPassage}
+                    onClick={handlePlayPauseFullPassage}
                     className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition ${
                       speakingTarget === 'full-passage'
                         ? 'border-[#872016] bg-[#FCDBD6]/45 text-[#872016]'
                         : 'border-[#E3E2E0] bg-white text-[#1A1C1A] hover:bg-[#F4F3F1]'
                     }`}
-                    title="英音朗读全文"
+                    title={
+                      speakingTarget === 'full-passage'
+                        ? isSpeechPaused
+                          ? '从断点继续朗读'
+                          : '暂停朗读'
+                        : '英音朗读全文'
+                    }
                   >
-                    <Play className="h-3 w-3 fill-current text-[#872016]" />
-                    播放
+                    {speakingTarget === 'full-passage' && !isSpeechPaused ? (
+                      <>
+                        <Pause className="h-3 w-3 fill-current text-[#872016]" />
+                        暂停
+                      </>
+                    ) : speakingTarget === 'full-passage' && isSpeechPaused ? (
+                      <>
+                        <Play className="h-3 w-3 fill-current text-[#872016]" />
+                        继续
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3 w-3 fill-current text-[#872016]" />
+                        播放
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"

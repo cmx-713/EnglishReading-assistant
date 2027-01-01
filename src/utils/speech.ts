@@ -1,8 +1,20 @@
+interface ActiveSpeechQueue {
+  sessionId: number;
+  chunks: string[];
+  currentIndex: number;
+  rate: number;
+  paused: boolean;
+  onEnd?: () => void;
+  onError?: () => void;
+}
+
 let activeAudio: HTMLAudioElement | null = null;
+let activeQueue: ActiveSpeechQueue | null = null;
 let speechSessionId = 0;
 
 export function stopAllSpeech(): void {
   speechSessionId += 1;
+  activeQueue = null;
   if (activeAudio) {
     try {
       activeAudio.pause();
@@ -15,6 +27,54 @@ export function stopAllSpeech(): void {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
+}
+
+/**
+ * 暂停当前朗读并保留断点位置（支持单句级可靠断点续播，规避 Edge/Chrome 在线语音 pause() 卡死缺陷）
+ */
+export function pauseSpeech(): boolean {
+  if (activeAudio && !activeAudio.paused) {
+    try {
+      activeAudio.pause();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (activeQueue && !activeQueue.paused) {
+    activeQueue.paused = true;
+    speechSessionId += 1;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 从上次暂停的句子断点继续朗读，并支持应用最新语速
+ */
+export function resumeSpeech(newRate?: number): boolean {
+  if (activeAudio && activeAudio.paused) {
+    if (typeof newRate === 'number') {
+      activeAudio.playbackRate = Math.min(1.2, Math.max(0.75, newRate));
+    }
+    activeAudio.play().catch(() => {});
+    return true;
+  }
+  if (activeQueue && activeQueue.paused) {
+    const queue = activeQueue;
+    queue.paused = false;
+    if (typeof newRate === 'number') {
+      queue.rate = newRate;
+    }
+    speechSessionId += 1;
+    queue.sessionId = speechSessionId;
+    runSpeechQueue(queue);
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -71,6 +131,43 @@ function pickBestNaturalUkVoice(): SpeechSynthesisVoice | null {
   return sorted[0] || null;
 }
 
+function runSpeechQueue(queue: ActiveSpeechQueue): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    queue.onError?.();
+    return;
+  }
+
+  const voice = pickBestNaturalUkVoice();
+
+  const speakNext = () => {
+    if (speechSessionId !== queue.sessionId || queue.paused) return;
+    if (queue.currentIndex >= queue.chunks.length) {
+      if (activeQueue === queue) activeQueue = null;
+      queue.onEnd?.();
+      return;
+    }
+    const utter = new SpeechSynthesisUtterance(queue.chunks[queue.currentIndex]);
+    utter.lang = 'en-GB';
+    utter.rate = queue.rate;
+    if (voice) utter.voice = voice;
+
+    utter.onend = () => {
+      if (speechSessionId !== queue.sessionId || queue.paused) return;
+      queue.currentIndex += 1;
+      speakNext();
+    };
+    utter.onerror = () => {
+      if (speechSessionId !== queue.sessionId || queue.paused) return;
+      if (activeQueue === queue) activeQueue = null;
+      queue.onError?.();
+    };
+    window.speechSynthesis.speak(utter);
+  };
+
+  window.speechSynthesis.cancel();
+  speakNext();
+}
+
 function speakWithBrowserNeural(
   text: string,
   options: {
@@ -97,34 +194,17 @@ function speakWithBrowserNeural(
     return;
   }
 
-  const voice = pickBestNaturalUkVoice();
-  let idx = 0;
-
-  const speakNext = () => {
-    if (speechSessionId !== options.sessionId) return;
-    if (idx >= chunks.length) {
-      options.onEnd?.();
-      return;
-    }
-    const utter = new SpeechSynthesisUtterance(chunks[idx]);
-    utter.lang = 'en-GB';
-    utter.rate = options.rate;
-    if (voice) utter.voice = voice;
-
-    utter.onend = () => {
-      if (speechSessionId !== options.sessionId) return;
-      idx += 1;
-      speakNext();
-    };
-    utter.onerror = () => {
-      if (speechSessionId !== options.sessionId) return;
-      options.onError?.();
-    };
-    window.speechSynthesis.speak(utter);
+  const queue: ActiveSpeechQueue = {
+    sessionId: options.sessionId,
+    chunks,
+    currentIndex: 0,
+    rate: options.rate,
+    paused: false,
+    onEnd: options.onEnd,
+    onError: options.onError,
   };
-
-  window.speechSynthesis.cancel();
-  speakNext();
+  activeQueue = queue;
+  runSpeechQueue(queue);
 }
 
 /**
