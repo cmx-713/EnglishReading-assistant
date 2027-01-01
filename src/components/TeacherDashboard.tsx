@@ -49,7 +49,6 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
 
   // Batch student import state
   const [studentRawInput, setStudentRawInput] = useState('');
-  const [studentDefaultPwd, setStudentDefaultPwd] = useState('');
   const [importingStudents, setImportingStudents] = useState(false);
   const [importSummary, setImportSummary] = useState<{
     created: number;
@@ -248,7 +247,6 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
         },
         body: JSON.stringify({
           students: parsedStudentRows,
-          defaultPassword: studentDefaultPwd.trim() || undefined,
         }),
       });
       const contentType = res.headers.get('content-type') || '';
@@ -946,9 +944,9 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
         <section className="space-y-4 rounded-xl border border-[#E3E2E0] bg-white p-6 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-semibold text-[#1A1C1A]">批量导入学生名单（学号直登）</h2>
+              <h2 className="text-sm font-semibold text-[#1A1C1A]">批量导入学生名单（姓名 + 学号直登）</h2>
               <p className="mt-0.5 text-[11.5px] text-[#8B716D]">
-                从教务系统 Excel 直接复制「学号、姓名、班级」三列粘贴至下方，或上传 CSV。导入后学生无需注册，直接用「学号 + 密码」登录。
+                从教务系统 Excel 直接复制「学号、姓名、班级」三列粘贴至下方，或上传 CSV。导入后学生无需注册、无需记密码，直接用「姓名 + 学号」登录。
               </p>
             </div>
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#1A1C1A] hover:bg-[#EFEEEB]">
@@ -971,20 +969,7 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
             className="font-mono-num w-full rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3 text-xs leading-relaxed outline-none focus:border-[#872016] focus:bg-white"
           />
 
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="w-full max-w-xs">
-              <label className="mb-1 block text-[#58413E]">
-                统一初始密码（可选，留空则默认取学号后 6 位）
-              </label>
-              <input
-                type="text"
-                value={studentDefaultPwd}
-                onChange={(e) => setStudentDefaultPwd(e.target.value)}
-                placeholder="至少 6 位，留空自动使用学号后 6 位"
-                className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
-              />
-            </div>
-
+          <div className="flex flex-wrap items-center justify-end gap-3">
             <button
               type="button"
               disabled={importingStudents || parsedStudentRows.length === 0}

@@ -537,7 +537,7 @@ async function handleAdminRoutes(request: Request, env: Env, pathname: string): 
   }
 
   if (pathname === '/api/admin/students/import' && request.method === 'POST') {
-    let payload: { students?: StudentImportRow[]; defaultPassword?: string };
+    let payload: { students?: StudentImportRow[] };
     try {
       payload = await request.json();
     } catch {
@@ -547,7 +547,7 @@ async function handleAdminRoutes(request: Request, env: Env, pathname: string): 
     if (list.length === 0) {
       return jsonResponse({ error: '学生名单为空' }, 400);
     }
-    const summary = await batchCreateStudentsInSupabase(env, list, payload.defaultPassword);
+    const summary = await batchCreateStudentsInSupabase(env, list);
     return jsonResponse(summary);
   }
 

@@ -203,8 +203,7 @@ export interface StudentImportResult {
  */
 export async function batchCreateStudentsInSupabase(
   env: SupabaseEnv,
-  students: StudentImportRow[],
-  defaultPassword?: string
+  students: StudentImportRow[]
 ): Promise<StudentImportResult> {
   if (!isSupabaseConfigured(env)) {
     return {
@@ -245,10 +244,8 @@ export async function batchCreateStudentsInSupabase(
     }
 
     const email = `${studentNo.toLowerCase()}@student.zhidu.local`;
-    const pwd =
-      (row.password && row.password.trim().length >= 6 ? row.password.trim() : '') ||
-      (defaultPassword && defaultPassword.trim().length >= 6 ? defaultPassword.trim() : '') ||
-      (studentNo.length >= 6 ? studentNo.slice(-6) : studentNo.padStart(6, '0'));
+    // Deterministic credential derived from name + studentNo so students log in directly without memorizing passwords
+    const pwd = `zhidu_${name}_${studentNo}`;
 
     try {
       const createRes = await fetch(`${baseUrl}/auth/v1/admin/users`, {

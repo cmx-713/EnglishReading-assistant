@@ -102,21 +102,46 @@ export async function getCurrentUserProfile(): Promise<UserSessionProfile | null
   };
 }
 
-export function resolveLoginEmail(account: string): string {
-  const cleaned = account.trim().toLowerCase();
-  if (cleaned.includes('@')) return cleaned;
-  const safeId = cleaned.replace(/[^a-z0-9._-]/g, '');
+export function resolveStudentLoginEmail(studentNo: string): string {
+  const safeId = studentNo.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
   return `${safeId}@student.zhidu.local`;
 }
 
-export async function signInWithEmail(account: string, password: string): Promise<UserSessionProfile> {
+export function deriveStudentAuthPassword(name: string, studentNo: string): string {
+  const safeId = studentNo.trim().replace(/[^a-zA-Z0-9._-]/g, '');
+  return `zhidu_${name.trim()}_${safeId}`;
+}
+
+export async function signInStudentByNameAndNo(
+  name: string,
+  studentNo: string
+): Promise<UserSessionProfile> {
   if (!supabase) throw new Error('尚未配置 Supabase 环境变量');
-  const email = resolveLoginEmail(account);
+  const email = resolveStudentLoginEmail(studentNo);
+  const password = deriveStudentAuthPassword(name, studentNo);
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
     throw new Error(
       error.message.includes('Invalid login credentials')
-        ? '学号/邮箱或密码不正确，请核对后再试（学生默认密码一般为学号后 6 位）'
+        ? '姓名或学号不匹配，请核对后重试（需先由教师导入名单）'
+        : error.message
+    );
+  }
+  const profile = await getCurrentUserProfile();
+  if (!profile) throw new Error('登录成功但未能读取学生资料');
+  return profile;
+}
+
+export async function signInWithEmail(email: string, password: string): Promise<UserSessionProfile> {
+  if (!supabase) throw new Error('尚未配置 Supabase 环境变量');
+  const { error } = await supabase.auth.signInWithPassword({
+    email: email.trim().toLowerCase(),
+    password,
+  });
+  if (error) {
+    throw new Error(
+      error.message.includes('Invalid login credentials')
+        ? '教师邮箱或密码不正确，请核对后再试'
         : error.message
     );
   }
