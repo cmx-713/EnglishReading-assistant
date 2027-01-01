@@ -7,12 +7,14 @@ import {
   SERVER_PROMPTS,
 } from './prompts';
 import {
+  batchCreateStudentsInSupabase,
   getSharedAiCache,
   isSupabaseConfigured,
   listArticlesFromSupabase,
   patchArticleRow,
   setSharedAiCache,
   sha256Hex,
+  StudentImportRow,
   SupabaseEnv,
   verifyTeacherAuth,
 } from './supabaseRest';
@@ -534,6 +536,21 @@ async function handleAdminRoutes(request: Request, env: Env, pathname: string): 
     return jsonResponse(summary, summary.error ? 500 : 200);
   }
 
+  if (pathname === '/api/admin/students/import' && request.method === 'POST') {
+    let payload: { students?: StudentImportRow[]; defaultPassword?: string };
+    try {
+      payload = await request.json();
+    } catch {
+      return jsonResponse({ error: 'JSON 格式无效' }, 400);
+    }
+    const list = Array.isArray(payload.students) ? payload.students : [];
+    if (list.length === 0) {
+      return jsonResponse({ error: '学生名单为空' }, 400);
+    }
+    const summary = await batchCreateStudentsInSupabase(env, list, payload.defaultPassword);
+    return jsonResponse(summary);
+  }
+
   if (pathname === '/api/admin/articles/review' && request.method === 'POST') {
     let payload: {
       id?: string;
@@ -542,6 +559,8 @@ async function handleAdminRoutes(request: Request, env: Env, pathname: string): 
       book_tag?: string;
       unit_ref?: string;
       theme_domain?: string;
+      title_zh?: string;
+      hook_zh?: string;
     };
     try {
       payload = await request.json();
@@ -558,6 +577,8 @@ async function handleAdminRoutes(request: Request, env: Env, pathname: string): 
       }
     }
     if (typeof payload.is_pinned === 'boolean') patch.is_pinned = payload.is_pinned;
+    if (typeof payload.title_zh === 'string') patch.title_zh = payload.title_zh.trim();
+    if (typeof payload.hook_zh === 'string') patch.hook_zh = payload.hook_zh.trim();
     if (payload.book_tag) patch.book_tag = payload.book_tag;
     if (payload.unit_ref) patch.unit_ref = payload.unit_ref;
     if (payload.theme_domain) patch.theme_domain = payload.theme_domain;

@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { Cloud, Loader2, LogIn, UserPlus, X } from 'lucide-react';
+import { Cloud, Loader2, LogIn, X } from 'lucide-react';
 import {
   isSupabaseReady,
   signInWithEmail,
-  signUpStudent,
   UserSessionProfile,
 } from '../services/supabase';
 
@@ -14,15 +13,10 @@ interface Props {
 }
 
 export const AuthModal: React.FC<Props> = ({ open, onClose, onSignedIn }) => {
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
-  const [email, setEmail] = useState('');
+  const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [studentNo, setStudentNo] = useState('');
-  const [className, setClassName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -30,23 +24,12 @@ export const AuthModal: React.FC<Props> = ({ open, onClose, onSignedIn }) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    setNotice(null);
     try {
-      if (mode === 'login') {
-        const prof = await signInWithEmail(email, password);
-        onSignedIn(prof);
-        onClose();
-      } else {
-        const res = await signUpStudent({ email, password, name, studentNo, className });
-        if (res.needsEmailConfirm) {
-          setNotice('注册成功！请前往邮箱点击验证链接后再登录（或在 Supabase 后台关闭邮箱验证以即刻免验证登录）。');
-        } else if (res.profile) {
-          onSignedIn(res.profile);
-          onClose();
-        }
-      }
+      const prof = await signInWithEmail(account, password);
+      onSignedIn(prof);
+      onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '操作失败，请检查账号密码');
+      setError(err instanceof Error ? err.message : '登录失败，请检查账号和密码');
     } finally {
       setLoading(false);
     }
@@ -59,7 +42,7 @@ export const AuthModal: React.FC<Props> = ({ open, onClose, onSignedIn }) => {
           <div className="flex items-center gap-2">
             <Cloud className="h-4 w-4 text-[#436654]" />
             <h2 className="text-[15px] font-semibold text-[#1A1C1A]">
-              双轨账号 · 云端学情留痕
+              智读账号登录
             </h2>
           </div>
           <button
@@ -74,132 +57,57 @@ export const AuthModal: React.FC<Props> = ({ open, onClose, onSignedIn }) => {
         {!isSupabaseReady ? (
           <div className="space-y-3 text-xs leading-relaxed text-[#58413E]">
             <div className="rounded-lg bg-[#FAF9F6] p-3.5 ring-1 ring-[#E3E2E0]">
-              当前处于<strong>免登录游客模式</strong>（未检测到 <code>VITE_SUPABASE_URL</code> 环境变量）。
-              评委与游客无需登录即可体验全部功能，所有学习记录自动保存在本机并支持 Base64 同步码。
+              当前处于<strong>免登录体验模式</strong>（未检测到 <code>VITE_SUPABASE_URL</code> 环境变量），所有学习记录保存在本机并支持同步码迁移。
             </div>
-            <p className="text-[#8B716D]">
-              如需开启本校学生云端留痕与教师端看板，请在项目根目录 <code>.env</code> 或 Cloudflare 环境变量中填入{' '}
-              <code>VITE_SUPABASE_URL</code> 与 <code>VITE_SUPABASE_ANON_KEY</code>。
-            </p>
           </div>
         ) : (
-          <>
-            <div className="mb-4 grid grid-cols-2 rounded-lg bg-[#F4F3F1] p-1 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError(null);
-                  setNotice(null);
-                }}
-                className={`rounded-md py-1.5 font-medium transition ${
-                  mode === 'login' ? 'bg-white text-[#872016] shadow-sm' : 'text-[#58413E]'
-                }`}
-              >
-                学生 / 教师登录
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('signup');
-                  setError(null);
-                  setNotice(null);
-                }}
-                className={`rounded-md py-1.5 font-medium transition ${
-                  mode === 'signup' ? 'bg-white text-[#872016] shadow-sm' : 'text-[#58413E]'
-                }`}
-              >
-                新生注册
-              </button>
+          <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+            <div className="rounded-lg bg-[#FAF9F6] px-3 py-2.5 text-[11.5px] leading-relaxed text-[#58413E] ring-1 ring-[#E3E2E0]/80">
+              学生账号由教师统一导入，无需注册。请直接使用<strong>学号</strong>与初始密码登录（教师请使用教师邮箱登录）。
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-              {mode === 'signup' && (
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="mb-1 block text-[#58413E]">姓名</label>
-                    <input
-                      type="text"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="例如：张明"
-                      className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[#58413E]">学号</label>
-                    <input
-                      type="text"
-                      required
-                      value={studentNo}
-                      onChange={(e) => setStudentNo(e.target.value)}
-                      placeholder="例如：20260101"
-                      className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="mb-1 block text-[#58413E]">班级 / 专业</label>
-                    <input
-                      type="text"
-                      required
-                      value={className}
-                      onChange={(e) => setClassName(e.target.value)}
-                      placeholder="例如：大英3 A班 · 计算机2501"
-                      className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
-                    />
-                  </div>
-                </div>
+            <div>
+              <label className="mb-1 block text-[#58413E]">学号 / 教师邮箱</label>
+              <input
+                type="text"
+                required
+                value={account}
+                onChange={(e) => setAccount(e.target.value)}
+                placeholder="学生请输入学号（如 20250101），教师请输入邮箱"
+                className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[#58413E]">密码</label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="默认密码一般为学号后 6 位"
+                className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
+              />
+            </div>
+
+            {error && (
+              <div className="rounded-lg bg-[#FCDBD6]/55 px-3 py-2 text-[#872016]">{error}</div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#872016] py-2.5 font-medium text-white transition hover:bg-[#6E1810] disabled:opacity-50"
+            >
+              {loading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <LogIn className="h-3.5 w-3.5" />
               )}
-
-              <div>
-                <label className="mb-1 block text-[#58413E]">邮箱</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@university.edu.cn"
-                  className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[#58413E]">密码（至少 6 位）</label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
-                />
-              </div>
-
-              {error && (
-                <div className="rounded-lg bg-[#FCDBD6]/55 px-3 py-2 text-[#872016]">{error}</div>
-              )}
-              {notice && (
-                <div className="rounded-lg bg-[#C2E9D3]/40 px-3 py-2 text-[#436654]">{notice}</div>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#872016] py-2.5 font-medium text-white transition hover:bg-[#6E1810] disabled:opacity-50"
-              >
-                {loading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : mode === 'login' ? (
-                  <LogIn className="h-3.5 w-3.5" />
-                ) : (
-                  <UserPlus className="h-3.5 w-3.5" />
-                )}
-                {mode === 'login' ? '立即登录并同步云端' : '注册并开启云端留痕'}
-              </button>
-            </form>
-          </>
+              立即登录并同步云端
+            </button>
+          </form>
         )}
       </div>
     </div>

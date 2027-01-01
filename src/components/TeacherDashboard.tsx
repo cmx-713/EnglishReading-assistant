@@ -7,11 +7,14 @@ import {
   Download,
   ExternalLink,
   Loader2,
+  Pencil,
   Pin,
   PlusCircle,
   Printer,
   RefreshCw,
   ShieldCheck,
+  Upload,
+  UserPlus,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -32,11 +35,28 @@ interface Props {
 }
 
 export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) => {
-  const [tab, setTab] = useState<'review' | 'manual' | 'analytics'>('review');
+  const [tab, setTab] = useState<'review' | 'manual' | 'students' | 'analytics'>('review');
   const [articles, setArticles] = useState<CloudArticleRow[]>([]);
   const [loadingArticles, setLoadingArticles] = useState(false);
   const [fetchingNow, setFetchingNow] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  // Inline edit title_zh & hook_zh in review pool
+  const [editingArticleId, setEditingArticleId] = useState<string | null>(null);
+  const [editTitleZh, setEditTitleZh] = useState('');
+  const [editHookZh, setEditHookZh] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Batch student import state
+  const [studentRawInput, setStudentRawInput] = useState('');
+  const [studentDefaultPwd, setStudentDefaultPwd] = useState('');
+  const [importingStudents, setImportingStudents] = useState(false);
+  const [importSummary, setImportSummary] = useState<{
+    created: number;
+    skippedExisting: number;
+    failed: number;
+    errors: string[];
+  } | null>(null);
 
   // Class analytics state
   const [students, setStudents] = useState<ClassStudentMetric[]>([]);
@@ -131,7 +151,12 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
 
   const handleReviewAction = async (
     id: string,
-    patch: { status?: 'draft' | 'published' | 'rejected'; is_pinned?: boolean }
+    patch: {
+      status?: 'draft' | 'published' | 'rejected';
+      is_pinned?: boolean;
+      title_zh?: string;
+      hook_zh?: string;
+    }
   ) => {
     setStatusMsg(null);
     try {
@@ -153,9 +178,98 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
       }
       await loadAdminArticles();
       onArticlesUpdated();
-      setStatusMsg('✓ 文章状态已更新并同步至导览大厅');
+      setStatusMsg('✓ 文章内容与状态已更新并同步至导览大厅');
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : '操作失败');
+    }
+  };
+
+  const handleStartEditArticle = (art: CloudArticleRow) => {
+    setEditingArticleId(art.id);
+    setEditTitleZh(art.title_zh || '');
+    setEditHookZh(art.hook_zh || '');
+  };
+
+  const handleSaveArticleEdit = async (id: string) => {
+    setSavingEdit(true);
+    try {
+      await handleReviewAction(id, {
+        title_zh: editTitleZh.trim(),
+        hook_zh: editHookZh.trim(),
+      });
+      setEditingArticleId(null);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const parsedStudentRows = useMemo(() => {
+    const lines = studentRawInput
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const rows: Array<{ studentNo: string; name: string; className: string }> = [];
+    for (const line of lines) {
+      const parts = line
+        .split(/[\t,，]+/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (parts.length < 2) continue;
+      // Skip header row
+      if (parts[0].includes('学号') || parts[1].includes('姓名')) continue;
+      rows.push({
+        studentNo: parts[0],
+        name: parts[1],
+        className: parts[2] || '默认班级',
+      });
+    }
+    return rows;
+  }, [studentRawInput]);
+
+  const handleStudentCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    const text = await file.text();
+    setStudentRawInput(text.replace(/^\uFEFF/, ''));
+  };
+
+  const handleBatchImportStudents = async () => {
+    if (parsedStudentRows.length === 0) return;
+    setImportingStudents(true);
+    setImportSummary(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch('/api/admin/students/import', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.accessToken}`,
+        },
+        body: JSON.stringify({
+          students: parsedStudentRows,
+          defaultPassword: studentDefaultPwd.trim() || undefined,
+        }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          '本地 Vite 开发服务器不包含服务端建号接口；推送部署到 Cloudflare Workers 并配置 SUPABASE_SERVICE_ROLE_KEY 后即可一键批量导入。'
+        );
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || `导入接口返回 ${res.status}`);
+      }
+      setImportSummary(data);
+      setStatusMsg(
+        `✓ 批量导入完成：新建 ${data.created} 人，已存在跳过 ${data.skippedExisting} 人${data.failed > 0 ? `，失败 ${data.failed} 人` : ''}。`
+      );
+      await loadClassAnalytics();
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : '批量导入失败');
+    } finally {
+      setImportingStudents(false);
     }
   };
 
@@ -435,6 +549,16 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
         </button>
         <button
           type="button"
+          onClick={() => setTab('students')}
+          className={`inline-flex items-center gap-1 rounded-md px-3.5 py-1.5 font-medium transition ${
+            tab === 'students' ? 'bg-white text-[#872016] shadow-sm' : 'text-[#58413E]'
+          }`}
+        >
+          <UserPlus className="h-3.5 w-3.5" />
+          学生名单导入
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('analytics')}
           className={`inline-flex items-center gap-1 rounded-md px-3.5 py-1.5 font-medium transition ${
             tab === 'analytics' ? 'bg-white text-[#872016] shadow-sm' : 'text-[#58413E]'
@@ -496,6 +620,14 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                       <div className="flex shrink-0 items-center gap-2">
                         <button
                           type="button"
+                          onClick={() => handleStartEditArticle(art)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E3E2E0] bg-white px-2.5 py-1.5 text-xs text-[#58413E] hover:bg-[#F4F3F1]"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          编辑导读
+                        </button>
+                        <button
+                          type="button"
                           onClick={() =>
                             handleReviewAction(art.id, { status: 'published', is_pinned: false })
                           }
@@ -514,6 +646,49 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                         </button>
                       </div>
                     </div>
+
+                    {editingArticleId === art.id && (
+                      <div className="mt-3 space-y-2.5 rounded-lg border border-[#872016]/25 bg-[#FAF9F6] p-3.5 text-xs">
+                        <div>
+                          <label className="mb-1 block font-medium text-[#58413E]">中文标题</label>
+                          <input
+                            type="text"
+                            value={editTitleZh}
+                            onChange={(e) => setEditTitleZh(e.target.value)}
+                            className="w-full rounded-md border border-[#E3E2E0] bg-white px-3 py-1.5 outline-none focus:border-[#872016]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block font-medium text-[#58413E]">
+                            带着问题读（导读问题）
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={editHookZh}
+                            onChange={(e) => setEditHookZh(e.target.value)}
+                            className="w-full rounded-md border border-[#E3E2E0] bg-white px-3 py-1.5 outline-none focus:border-[#872016]"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingArticleId(null)}
+                            className="rounded-md border border-[#E3E2E0] bg-white px-3 py-1 text-[#58413E] hover:bg-[#F4F3F1]"
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingEdit}
+                            onClick={() => handleSaveArticleEdit(art.id)}
+                            className="inline-flex items-center gap-1 rounded-md bg-[#872016] px-3 py-1 font-medium text-white hover:bg-[#6E1810] disabled:opacity-50"
+                          >
+                            {savingEdit && <Loader2 className="h-3 w-3 animate-spin" />}
+                            保存修改
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -554,6 +729,14 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        onClick={() => handleStartEditArticle(art)}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E3E2E0] px-2.5 py-1 text-[11px] text-[#58413E] hover:bg-[#F4F3F1]"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        编辑导读
+                      </button>
+                      <button
+                        type="button"
                         onClick={() =>
                           handleReviewAction(art.id, { is_pinned: !art.is_pinned })
                         }
@@ -570,6 +753,48 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                         下架回草稿
                       </button>
                     </div>
+                    {editingArticleId === art.id && (
+                      <div className="mt-2 w-full space-y-2.5 rounded-lg border border-[#872016]/25 bg-[#FAF9F6] p-3.5 text-xs">
+                        <div>
+                          <label className="mb-1 block font-medium text-[#58413E]">中文标题</label>
+                          <input
+                            type="text"
+                            value={editTitleZh}
+                            onChange={(e) => setEditTitleZh(e.target.value)}
+                            className="w-full rounded-md border border-[#E3E2E0] bg-white px-3 py-1.5 outline-none focus:border-[#872016]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block font-medium text-[#58413E]">
+                            带着问题读（导读问题）
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={editHookZh}
+                            onChange={(e) => setEditHookZh(e.target.value)}
+                            className="w-full rounded-md border border-[#E3E2E0] bg-white px-3 py-1.5 outline-none focus:border-[#872016]"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingArticleId(null)}
+                            className="rounded-md border border-[#E3E2E0] bg-white px-3 py-1 text-[#58413E] hover:bg-[#F4F3F1]"
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingEdit}
+                            onClick={() => handleSaveArticleEdit(art.id)}
+                            className="inline-flex items-center gap-1 rounded-md bg-[#872016] px-3 py-1 font-medium text-white hover:bg-[#6E1810] disabled:opacity-50"
+                          >
+                            {savingEdit && <Loader2 className="h-3 w-3 animate-spin" />}
+                            保存修改
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -715,6 +940,101 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
             </button>
           </div>
         </form>
+      )}
+
+      {tab === 'students' && (
+        <section className="space-y-4 rounded-xl border border-[#E3E2E0] bg-white p-6 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[#1A1C1A]">批量导入学生名单（学号直登）</h2>
+              <p className="mt-0.5 text-[11.5px] text-[#8B716D]">
+                从教务系统 Excel 直接复制「学号、姓名、班级」三列粘贴至下方，或上传 CSV。导入后学生无需注册，直接用「学号 + 密码」登录。
+              </p>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#1A1C1A] hover:bg-[#EFEEEB]">
+              <Upload className="h-3.5 w-3.5 text-[#872016]" />
+              上传 CSV 名单
+              <input
+                type="file"
+                accept=".csv,.txt"
+                onChange={handleStudentCsvUpload}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          <textarea
+            rows={7}
+            value={studentRawInput}
+            onChange={(e) => setStudentRawInput(e.target.value)}
+            placeholder={`每行一名学生（支持 Tab 或逗号分隔），例如：\n20250101\t张明\t大英3 A班\n20250102\t李华\t大英3 A班`}
+            className="font-mono-num w-full rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3 text-xs leading-relaxed outline-none focus:border-[#872016] focus:bg-white"
+          />
+
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="w-full max-w-xs">
+              <label className="mb-1 block text-[#58413E]">
+                统一初始密码（可选，留空则默认取学号后 6 位）
+              </label>
+              <input
+                type="text"
+                value={studentDefaultPwd}
+                onChange={(e) => setStudentDefaultPwd(e.target.value)}
+                placeholder="至少 6 位，留空自动使用学号后 6 位"
+                className="w-full rounded-lg border border-[#E3E2E0] px-3 py-2 outline-none focus:border-[#872016]"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={importingStudents || parsedStudentRows.length === 0}
+              onClick={handleBatchImportStudents}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-5 py-2.5 font-medium text-white transition hover:bg-[#6E1810] disabled:opacity-50"
+            >
+              {importingStudents ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <UserPlus className="h-3.5 w-3.5" />
+              )}
+              {importingStudents
+                ? '正在批量建号...'
+                : `一键批量导入（已识别 ${parsedStudentRows.length} 人）`}
+            </button>
+          </div>
+
+          {parsedStudentRows.length > 0 && (
+            <div className="rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3.5">
+              <div className="mb-2 text-[11.5px] font-medium text-[#58413E]">
+                导入预览（共 {parsedStudentRows.length} 人，展示前 8 条）：
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {parsedStudentRows.slice(0, 8).map((row, i) => (
+                  <div
+                    key={`${row.studentNo}-${i}`}
+                    className="flex items-center justify-between rounded bg-white px-2.5 py-1.5 text-[11.5px] ring-1 ring-[#E3E2E0]/70"
+                  >
+                    <span className="font-mono-num font-medium text-[#1A1C1A]">
+                      {row.studentNo}
+                    </span>
+                    <span className="text-[#1A1C1A]">{row.name}</span>
+                    <span className="text-[#8B716D]">{row.className}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {importSummary && importSummary.errors.length > 0 && (
+            <div className="rounded-lg border border-[#872016]/25 bg-[#FCDBD6]/35 p-3 text-[11.5px] text-[#872016]">
+              <div className="mb-1 font-medium">部分异常明细：</div>
+              <ul className="list-disc space-y-0.5 pl-4">
+                {importSummary.errors.map((err, i) => (
+                  <li key={i}>{err}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
       )}
 
       {tab === 'analytics' && (

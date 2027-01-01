@@ -183,3 +183,131 @@ export async function patchArticleRow(
   }
   return { ok: true };
 }
+
+export interface StudentImportRow {
+  studentNo: string;
+  name: string;
+  className: string;
+  password?: string;
+}
+
+export interface StudentImportResult {
+  created: number;
+  skippedExisting: number;
+  failed: number;
+  errors: string[];
+}
+
+/**
+ * 教师端批量导入学生账号（免邮箱验证，直接以 学号@student.zhidu.local 建号并同步 profiles）
+ */
+export async function batchCreateStudentsInSupabase(
+  env: SupabaseEnv,
+  students: StudentImportRow[],
+  defaultPassword?: string
+): Promise<StudentImportResult> {
+  if (!isSupabaseConfigured(env)) {
+    return {
+      created: 0,
+      skippedExisting: 0,
+      failed: students.length,
+      errors: ['服务端未配置 SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY'],
+    };
+  }
+
+  const key = env.SUPABASE_SERVICE_ROLE_KEY!.trim();
+  const authAdminHeaders: Record<string, string> = {
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+    'Content-Type': 'application/json',
+  };
+
+  const baseUrl = env.SUPABASE_URL!.replace(/\/+$/, '');
+  const result: StudentImportResult = {
+    created: 0,
+    skippedExisting: 0,
+    failed: 0,
+    errors: [],
+  };
+
+  for (const row of students.slice(0, 150)) {
+    const studentNo = String(row.studentNo || '')
+      .trim()
+      .replace(/[^a-zA-Z0-9._-]/g, '');
+    const name = String(row.name || '').trim();
+    const className = String(row.className || '').trim() || '默认班级';
+    if (!studentNo || !name) {
+      result.failed += 1;
+      if (result.errors.length < 10) {
+        result.errors.push(`跳过无效行：${row.studentNo || '无学号'} / ${row.name || '无姓名'}`);
+      }
+      continue;
+    }
+
+    const email = `${studentNo.toLowerCase()}@student.zhidu.local`;
+    const pwd =
+      (row.password && row.password.trim().length >= 6 ? row.password.trim() : '') ||
+      (defaultPassword && defaultPassword.trim().length >= 6 ? defaultPassword.trim() : '') ||
+      (studentNo.length >= 6 ? studentNo.slice(-6) : studentNo.padStart(6, '0'));
+
+    try {
+      const createRes = await fetch(`${baseUrl}/auth/v1/admin/users`, {
+        method: 'POST',
+        headers: authAdminHeaders,
+        body: JSON.stringify({
+          email,
+          password: pwd,
+          email_confirm: true,
+          user_metadata: {
+            name,
+            student_no: studentNo,
+            class_name: className,
+          },
+        }),
+      });
+
+      const bodyText = await createRes.text();
+      if (!createRes.ok) {
+        if (
+          createRes.status === 422 ||
+          bodyText.toLowerCase().includes('already been registered') ||
+          bodyText.toLowerCase().includes('already exists')
+        ) {
+          result.skippedExisting += 1;
+          continue;
+        }
+        result.failed += 1;
+        if (result.errors.length < 10) {
+          result.errors.push(`${studentNo}(${name}): HTTP ${createRes.status}`);
+        }
+        continue;
+      }
+
+      const createdUser = JSON.parse(bodyText) as { id?: string };
+      if (createdUser?.id) {
+        await fetch(`${restBase(env)}/profiles?on_conflict=id`, {
+          method: 'POST',
+          headers: serviceHeaders(env, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
+          body: JSON.stringify({
+            id: createdUser.id,
+            email,
+            name,
+            student_no: studentNo,
+            class_name: className,
+            role: 'student',
+          }),
+        }).catch(() => {});
+      }
+      result.created += 1;
+    } catch (err) {
+      result.failed += 1;
+      if (result.errors.length < 10) {
+        result.errors.push(
+          `${studentNo}(${name}): ${err instanceof Error ? err.message : '网络异常'}`
+        );
+      }
+    }
+  }
+
+  return result;
+}
