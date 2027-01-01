@@ -972,7 +972,10 @@ export async function generatePassageCloze(
 
   try {
     const numberedText = allSents.map((s) => `[${s.id}] ${s.text}`).join('\n');
-    const prompt = `你是大学英语六级（选词填空）与考研英语词汇命题专家。请从这篇英文文章中挑选 3 个最具学习价值的 B2/C1/C2 核心词，分别生成 3 道语境选词填空题（将原句或精简语境句中的目标词替换为 "_____"），每题提供 4 个同词性或易混淆英文候选词（含正确答案），并写一句清晰的搭配/语境线索 clue。
+    const prompt = `你是大学英语四六级词汇迁移命题专家。请从这篇英文文章挑选 3 个最具学习价值的 B2/C1 核心词，命制 3 道词汇迁移测验题：
+【铁律：严禁照抄原文原句挖空！】
+- 第 1–2 题（全新语境搭配填空）：用目标词编写全新的校园/科研/日常生活语境句并挖空 "_____"；
+- 第 3 题（语境同义替换/熟词僻义）：围绕文中 1 个核心词在原文中的语境义，编写同义改写新句并挖空 "_____"。
 严格返回合法 JSON：
 {
   "clozeQuiz": [
@@ -982,10 +985,10 @@ export async function generatePassageCloze(
       "cefr": "B2|C1|C2",
       "pos": "v./adj./adv./n.",
       "meaning": "简洁中文释义",
-      "sentenceWithBlank": "包含 _____ 的英文语境句",
+      "sentenceWithBlank": "全新迁移英文语境句（严禁照抄原文，包含 _____）",
       "options": ["词1", "词2", "词3", "词4"],
-      "clue": "一句指出前后搭配与逻辑线索的大白话解析",
-      "evidenceSentenceId": "对应的原文句子id如 p1-s0"
+      "clue": "【新语境搭配/同义替换】一句指出用法与搭配线索的大白话解析",
+      "evidenceSentenceId": "该词在原文出现的句子id如 p1-s0"
     }
   ]
 }`;
@@ -997,7 +1000,7 @@ export async function generatePassageCloze(
         { role: 'system', content: prompt },
         { role: 'user', content: numberedText.slice(0, 6000) },
       ],
-      { jsonMode: true, temperature: 0.3 }
+      { jsonMode: true, temperature: 0.35 }
     );
     const parsed = JSON.parse(extractJson(raw));
     if (Array.isArray(parsed.clozeQuiz) && parsed.clozeQuiz.length > 0) {
@@ -1276,5 +1279,137 @@ export async function adaptPassageDifficulty(
         ? '已切换为基础支架版 (B1)：拆分多层长难从句并替换为大一高频词。'
         : '已切换为四级标准版 (B2)：适度简化低频学术词，保留地道书面表达。'),
     paragraphs: buildParagraphsFromTexts(parsed.paragraphs, targetLevel),
+  };
+}
+
+export interface VocabDrillQuestion {
+  id: string;
+  targetWord: string;
+  meaning: string;
+  sentenceWithBlank: string;
+  options: string[];
+  clue: string;
+}
+
+export interface VocabSentenceCheckResult {
+  passed: boolean;
+  score: number;
+  feedbackZh: string;
+  polishedEn: string;
+  collocationTip: string;
+}
+
+/**
+ * 生词本专属微测验：基于学生自己收藏的待复习生词生成 3 道全新迁移语境填空题
+ */
+export async function generateVocabBookDrill(
+  words: Array<{ word: string; pos: string; meaning: string }>,
+  config: ModelConfig
+): Promise<VocabDrillQuestion[]> {
+  const targetList = words.slice(0, 3);
+  if (targetList.length === 0) return [];
+
+  const dictPool = Object.values(CEFR_DICTIONARY);
+  const buildOfflineDrill = (): VocabDrillQuestion[] =>
+    targetList.map((item, idx) => {
+      const dictHit = lookupCefrWord(item.word);
+      const baseExample =
+        dictHit?.exampleEn ||
+        `In college study, understanding how to use ${item.word} accurately is very helpful.`;
+      const escaped = item.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const blanked = new RegExp(`\\b${escaped}[a-z]*\\b`, 'i').test(baseExample)
+        ? baseExample.replace(new RegExp(`\\b${escaped}[a-z]*\\b`, 'i'), '_____')
+        : `Students should practice using _____ (${item.meaning}) naturally in writing.`;
+      const distractors = dictPool
+        .filter((d) => d.lemma.toLowerCase() !== item.word.toLowerCase())
+        .slice(idx * 3, idx * 3 + 3)
+        .map((d) => d.lemma);
+      const options = [item.word, ...distractors].sort((a, b) => a.localeCompare(b));
+      return {
+        id: `vd-off-${idx + 1}`,
+        targetWord: item.word,
+        meaning: item.meaning,
+        sentenceWithBlank: blanked,
+        options,
+        clue: `结合语境与词性（${item.pos}），此处需填入表示“${item.meaning}”的 ${item.word}。`,
+      };
+    });
+
+  if (!hasAvailableAI(config)) {
+    return buildOfflineDrill();
+  }
+
+  try {
+    const wordPromptText = targetList
+      .map((w, i) => `${i + 1}. ${w.word} (${w.pos}) - ${w.meaning}`)
+      .join('\n');
+    const directPrompt = `你是大学英语词汇巩固命题助手。请用下列学生生词本中的目标词，命制 ${targetList.length} 道「全新迁移语境选词填空」题（每题 1 句 12-18 词的全新英文例句，目标词处用 "_____" 替代，4 个同词性选项含正确答案，写 1 句大白话搭配提示 clue）。
+严格返回 JSON：
+{"questions":[{"id":"vd-1","targetWord":"正确答案","meaning":"中文释义","sentenceWithBlank":"含 _____ 的全新例句","options":["词1","词2","词3","词4"],"clue":"搭配与语境线索"}]}`;
+    const raw = await callAiTask(
+      config,
+      'vocab_drill',
+      { text: wordPromptText },
+      [
+        { role: 'system', content: directPrompt },
+        { role: 'user', content: wordPromptText },
+      ],
+      { jsonMode: true, temperature: 0.35 }
+    );
+    const parsed = JSON.parse(extractJson(raw));
+    if (Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+      return parsed.questions;
+    }
+  } catch {
+    // Graceful fallback
+  }
+  return buildOfflineDrill();
+}
+
+/**
+ * 生词本选词造句即时批改
+ */
+export async function checkVocabSentenceUsage(
+  word: string,
+  meaning: string,
+  studentSentence: string,
+  config: ModelConfig
+): Promise<VocabSentenceCheckResult> {
+  if (!hasAvailableAI(config)) {
+    const used = new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(
+      studentSentence
+    );
+    return {
+      passed: used && studentSentence.trim().split(/\s+/).length >= 5,
+      score: used ? 85 : 65,
+      feedbackZh: used
+        ? `很棒！你已主动把 "${word}" 放进了完整英文句子里（接入在线大模型后可获得逐词语法与地道搭配批改）。`
+        : `句子里似乎还没有用上目标词 "${word}"（${meaning}），试着把它放进句子再检查一次吧！`,
+      polishedEn: studentSentence.trim().endsWith('.')
+        ? studentSentence.trim()
+        : `${studentSentence.trim()}.`,
+      collocationTip: `${word}（${meaning}）`,
+    };
+  }
+
+  const directPrompt = `你是温和精准的大学英语词汇用法助教。请检查学生使用目标词 "${word}"（${meaning}）造的英文句子，严格返回合法 JSON：
+{"passed":true,"score":88,"feedbackZh":"肯定亮点+1个最关键的搭配/语法建议(60字内)","polishedEn":"微调后更地道的一版","collocationTip":"1个高频英文搭配及中文"}`;
+  const raw = await callAiTask(
+    config,
+    'vocab_sentence_check',
+    { word, studentSentence },
+    [
+      { role: 'system', content: directPrompt },
+      { role: 'user', content: `目标生词：${word}\n学生造句：${studentSentence}` },
+    ],
+    { jsonMode: true, temperature: 0.25 }
+  );
+  const parsed = JSON.parse(extractJson(raw));
+  return {
+    passed: Boolean(parsed.passed),
+    score: Number(parsed.score) || 82,
+    feedbackZh: parsed.feedbackZh || '表达清晰，继续巩固该词的常见搭配。',
+    polishedEn: parsed.polishedEn || studentSentence,
+    collocationTip: parsed.collocationTip || `${word}（${meaning}）`,
   };
 }

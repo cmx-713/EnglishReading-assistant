@@ -1,17 +1,34 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  Layers,
+  Loader2,
   MessageSquareText,
+  PenLine,
+  RefreshCw,
+  RotateCw,
   Search,
+  Sparkles,
   Volume2,
 } from 'lucide-react';
-import { CefrLevel, SavedVocabEntry } from '../types';
+import { CefrLevel, ModelConfig, SavedVocabEntry } from '../types';
 import { getExamTagForCefr, lookupCefrWord } from '../utils/cefr';
+import {
+  checkVocabSentenceUsage,
+  generateVocabBookDrill,
+  getCachedWordMeta,
+  VocabDrillQuestion,
+  VocabSentenceCheckResult,
+} from '../services/analyzer';
 
 interface Props {
   items: SavedVocabEntry[];
+  config: ModelConfig;
   onToggleMastered: (id: string) => void;
   onDelete: (id: string) => void;
   onJumpToSentence: (sentence: string) => void;
@@ -20,18 +37,86 @@ interface Props {
 
 export const VocabBookPage: React.FC<Props> = ({
   items,
+  config,
   onToggleMastered,
   onDelete,
   onJumpToSentence,
   onOpenTutor,
 }) => {
+  const [viewMode, setViewMode] = useState<'list' | 'flashcard' | 'drill'>('list');
   const [statusFilter, setStatusFilter] = useState<'all' | 'review' | 'mastered'>('all');
   const [cefrFilter, setCefrFilter] = useState<'ALL' | CefrLevel>('ALL');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(items[0]?.id || null);
 
+  // Flashcard state
+  const [cardIndex, setCardIndex] = useState(0);
+  const [cardFlipped, setCardFlipped] = useState(false);
+
+  // Personalized Vocab Drill & Sentence Check state
+  const [drillLoading, setDrillLoading] = useState(false);
+  const [drillList, setDrillList] = useState<VocabDrillQuestion[]>([]);
+  const [drillAnswers, setDrillAnswers] = useState<Record<string, string>>({});
+  const [drillSubmitted, setDrillSubmitted] = useState(false);
+
+  const [sentenceTargetWord, setSentenceTargetWord] = useState<string>('');
+  const [studentSentence, setStudentSentence] = useState('');
+  const [checkingSentence, setCheckingSentence] = useState(false);
+  const [sentenceResult, setSentenceResult] = useState<VocabSentenceCheckResult | null>(null);
+
   const reviewCount = useMemo(() => items.filter((i) => !i.mastered).length, [items]);
   const masteredCount = useMemo(() => items.filter((i) => i.mastered).length, [items]);
+
+  const flashcardDeck = useMemo(() => {
+    const unmastered = items.filter((i) => !i.mastered);
+    return unmastered.length > 0 ? unmastered : items;
+  }, [items]);
+
+  const currentFlashcard =
+    flashcardDeck.length > 0 ? flashcardDeck[cardIndex % flashcardDeck.length] : null;
+
+  const activeDrillPool = useMemo(() => {
+    const unmastered = items.filter((i) => !i.mastered);
+    return unmastered.length > 0 ? unmastered : items;
+  }, [items]);
+
+  const handleStartDrill = async () => {
+    if (activeDrillPool.length === 0) return;
+    setDrillLoading(true);
+    setDrillSubmitted(false);
+    setDrillAnswers({});
+    try {
+      const shuffled = [...activeDrillPool].sort(() => Math.random() - 0.5).slice(0, 3);
+      const qs = await generateVocabBookDrill(
+        shuffled.map((w) => ({ word: w.word, pos: w.pos, meaning: w.meaning })),
+        config
+      );
+      setDrillList(qs);
+      if (shuffled[0] && !sentenceTargetWord) {
+        setSentenceTargetWord(shuffled[0].word);
+      }
+    } finally {
+      setDrillLoading(false);
+    }
+  };
+
+  const handleCheckSentence = async () => {
+    const targetWord = sentenceTargetWord || activeDrillPool[0]?.word;
+    if (!targetWord || !studentSentence.trim()) return;
+    const entry = items.find((i) => i.word.toLowerCase() === targetWord.toLowerCase());
+    setCheckingSentence(true);
+    try {
+      const res = await checkVocabSentenceUsage(
+        targetWord,
+        entry?.meaning || '',
+        studentSentence.trim(),
+        config
+      );
+      setSentenceResult(res);
+    } finally {
+      setCheckingSentence(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     return items.filter((item) => {
@@ -95,24 +180,70 @@ export const VocabBookPage: React.FC<Props> = ({
     <div className="space-y-5">
       {/* Top Header Bar (Matching clause_3) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E2E0] pb-4">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-[18px] font-semibold text-[#1A1C1A]">生词本</h1>
-          <span className="font-mono-num text-xs text-[#8B716D]">
-            共 {items.length} 词 · 待复习 {reviewCount}
-          </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-baseline gap-2.5">
+            <h1 className="text-[18px] font-semibold text-[#1A1C1A]">生词本</h1>
+            <span className="font-mono-num text-xs text-[#8B716D]">
+              共 {items.length} 词 · 待复习 {reviewCount}
+            </span>
+          </div>
+
+          {items.length > 0 && (
+            <div className="inline-flex rounded-lg bg-[#EFEEEB] p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`rounded-[6px] px-3 py-1 font-medium transition ${
+                  viewMode === 'list' ? 'bg-white text-[#872016] shadow-sm' : 'text-[#58413E]'
+                }`}
+              >
+                词表
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('flashcard');
+                  setCardFlipped(false);
+                }}
+                className={`inline-flex items-center gap-1 rounded-[6px] px-3 py-1 font-medium transition ${
+                  viewMode === 'flashcard' ? 'bg-white text-[#872016] shadow-sm' : 'text-[#58413E]'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                翻转闪卡
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('drill');
+                  if (drillList.length === 0) {
+                    handleStartDrill();
+                  }
+                }}
+                className={`inline-flex items-center gap-1 rounded-[6px] px-3 py-1 font-medium transition ${
+                  viewMode === 'drill' ? 'bg-white text-[#872016] shadow-sm' : 'text-[#58413E]'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                生词微测验
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#8B716D]" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索单词、释义或例句..."
-              className="w-56 rounded-lg border border-[#E3E2E0] bg-white py-1.5 pr-3 pl-8 text-xs text-[#1A1C1A] outline-none focus:border-[#872016]"
-            />
-          </div>
+          {viewMode === 'list' && (
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#8B716D]" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜索单词、释义或例句..."
+                className="w-56 rounded-lg border border-[#E3E2E0] bg-white py-1.5 pr-3 pl-8 text-xs text-[#1A1C1A] outline-none focus:border-[#872016]"
+              />
+            </div>
+          )}
 
           {items.length > 0 && (
             <button
@@ -127,7 +258,363 @@ export const VocabBookPage: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Filter Strip */}
+      {/* Mode 2: Flip Flashcards */}
+      {items.length > 0 && viewMode === 'flashcard' && currentFlashcard && (
+        <section className="mx-auto max-w-xl space-y-4 py-4">
+          <div className="flex items-center justify-between text-xs text-[#8B716D]">
+            <span>
+              待复习闪卡（{(cardIndex % flashcardDeck.length) + 1} / {flashcardDeck.length}）
+            </span>
+            <button
+              type="button"
+              onClick={() => setCardFlipped((f) => !f)}
+              className="inline-flex items-center gap-1 font-medium text-[#872016] hover:underline"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              翻转卡片
+            </button>
+          </div>
+
+          <div
+            onClick={() => setCardFlipped((f) => !f)}
+            className="flex min-h-[290px] cursor-pointer flex-col justify-between rounded-2xl border border-[#E3E2E0] bg-white p-8 shadow-[0_6px_24px_rgba(26,28,26,0.05)] transition hover:border-[#872016]/45"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-mono-num rounded-md bg-[#F4F3F1] px-2.5 py-1 text-xs font-medium text-[#436654]">
+                {currentFlashcard.pos} · {currentFlashcard.cefr}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  speak(currentFlashcard.word);
+                }}
+                className="rounded-lg border border-[#E3E2E0] p-2 text-[#58413E] hover:bg-[#F4F3F1] hover:text-[#872016]"
+                title="朗读单词"
+              >
+                <Volume2 className="h-4 w-4" />
+              </button>
+            </div>
+
+            {!cardFlipped ? (
+              <div className="my-8 text-center">
+                <div className="font-english text-[34px] font-semibold tracking-tight text-[#1A1C1A]">
+                  {currentFlashcard.word}
+                </div>
+                {currentFlashcard.phonetic && (
+                  <div className="font-mono-num mt-2 text-sm text-[#8B716D]">
+                    {currentFlashcard.phonetic}
+                  </div>
+                )}
+                <p className="mt-6 text-xs text-[#8B716D]">先回想释义与用法，点击卡片翻面核对</p>
+              </div>
+            ) : (
+              <div className="my-4 space-y-4">
+                <div>
+                  <div className="mb-1 text-xs text-[#8B716D]">释义</div>
+                  <p className="text-[15px] font-medium leading-relaxed text-[#1A1C1A]">
+                    {currentFlashcard.meaning}
+                  </p>
+                </div>
+                {(() => {
+                  const cachedMeta =
+                    lookupCefrWord(currentFlashcard.word) ||
+                    getCachedWordMeta(currentFlashcard.word.toLowerCase());
+                  if (cachedMeta?.collocations && cachedMeta.collocations.length > 0) {
+                    return (
+                      <div>
+                        <div className="mb-1 text-xs text-[#8B716D]">常见搭配</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {cachedMeta.collocations.map((c, idx) => (
+                            <span
+                              key={idx}
+                              className="rounded-md bg-[#FAF9F6] px-2.5 py-1 text-xs text-[#1A1C1A] ring-1 ring-[#E3E2E0]"
+                            >
+                              <strong className="font-english">{c.en}</strong>
+                              {c.zh ? `（${c.zh}）` : ''}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
+                {currentFlashcard.contextSentence && (
+                  <div className="border-l-2 border-[#436654] pl-3">
+                    <div className="mb-0.5 text-[11px] text-[#8B716D]">原句语境</div>
+                    <p className="font-english text-[13.5px] leading-relaxed text-[#58413E]">
+                      {currentFlashcard.contextSentence}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="text-center text-[11px] text-[#8B716D]">
+              {cardFlipped ? '点击翻回正面' : '点击查看背面'}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setCardFlipped(false);
+                setCardIndex((i) => (i - 1 + flashcardDeck.length) % flashcardDeck.length);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E3E2E0] bg-white px-4 py-2 text-xs font-medium text-[#58413E] hover:bg-[#F4F3F1]"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              上一张
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onToggleMastered(currentFlashcard.id);
+                setCardFlipped(false);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium transition ${
+                currentFlashcard.mastered
+                  ? 'border border-[#436654]/30 bg-[#C2E9D3]/35 text-[#436654]'
+                  : 'bg-[#436654] text-white hover:bg-[#355243]'
+              }`}
+            >
+              <Check className="h-3.5 w-3.5" />
+              {currentFlashcard.mastered ? '已掌握（点此恢复待复习）' : '记住了 · 标为已掌握'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCardFlipped(false);
+                setCardIndex((i) => (i + 1) % flashcardDeck.length);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E3E2E0] bg-white px-4 py-2 text-xs font-medium text-[#58413E] hover:bg-[#F4F3F1]"
+            >
+              下一张
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Mode 3: Personalized Vocab Micro-Drill (New Context Cloze + Sentence Creation) */}
+      {items.length > 0 && viewMode === 'drill' && (
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_360px]">
+          {/* Left: New Context Cloze Drill */}
+          <section className="rounded-xl border border-[#E3E2E0] bg-white p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#E3E2E0] pb-3">
+              <h2 className="text-sm font-semibold text-[#1A1C1A]">
+                生词新语境选词填空（基于你的待复习生词动态出题）
+              </h2>
+              <button
+                type="button"
+                disabled={drillLoading}
+                onClick={handleStartDrill}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#58413E] hover:bg-[#EFEEEB] disabled:opacity-50"
+              >
+                {drillLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#872016]" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                换一组题
+              </button>
+            </div>
+
+            {drillLoading ? (
+              <div className="flex items-center justify-center py-12 text-xs text-[#8B716D]">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#872016]" />
+                正在为你的生词生成全新迁移语境题...
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {drillList.map((q, idx) => {
+                  const chosen = drillAnswers[q.id];
+                  const isRight = chosen?.toLowerCase() === q.targetWord.toLowerCase();
+                  const [beforeBlank, afterBlank] = q.sentenceWithBlank.split('_____');
+                  const matchedEntry = items.find(
+                    (it) => it.word.toLowerCase() === q.targetWord.toLowerCase()
+                  );
+
+                  return (
+                    <div
+                      key={q.id}
+                      className="rounded-xl border border-[#E3E2E0] bg-[#FAF9F6] p-4"
+                    >
+                      <div className="font-mono-num mb-2 text-[11px] font-semibold text-[#872016]">
+                        Q{idx + 1} · 迁移语境填空
+                      </div>
+                      <p className="font-english mb-3 text-[15px] leading-relaxed text-[#1A1C1A]">
+                        {beforeBlank}
+                        <span
+                          className={`mx-1 inline-block min-w-[84px] border-b-[1.5px] px-2 text-center font-medium ${
+                            drillSubmitted
+                              ? isRight
+                                ? 'border-[#436654] text-[#436654]'
+                                : 'border-[#872016] text-[#872016]'
+                              : chosen
+                                ? 'border-[#872016] text-[#872016]'
+                                : 'border-[#8B716D]/50 text-[#8B716D]'
+                          }`}
+                        >
+                          {chosen || '______'}
+                        </span>
+                        {afterBlank}
+                      </p>
+
+                      <div className="flex flex-wrap gap-2">
+                        {q.options.map((opt) => {
+                          const selected = chosen === opt;
+                          const isAns = opt.toLowerCase() === q.targetWord.toLowerCase();
+                          let cls =
+                            'border-[#E3E2E0] bg-white text-[#1A1C1A] hover:border-[#8B716D]';
+                          if (drillSubmitted) {
+                            if (isAns) {
+                              cls = 'border-[#436654] bg-[#C2E9D3]/45 text-[#1A1C1A] font-medium';
+                            } else if (selected && !isAns) {
+                              cls = 'border-[#872016] bg-[#FCDBD6]/50 text-[#872016] line-through';
+                            } else {
+                              cls = 'border-[#E3E2E0]/60 bg-white/50 text-[#8B716D]';
+                            }
+                          } else if (selected) {
+                            cls = 'border-[#872016] bg-[#872016] text-white font-medium';
+                          }
+                          return (
+                            <button
+                              key={opt}
+                              type="button"
+                              disabled={drillSubmitted}
+                              onClick={() =>
+                                setDrillAnswers((prev) => ({ ...prev, [q.id]: opt }))
+                              }
+                              className={`font-english rounded-full border px-3.5 py-1 text-xs transition ${cls}`}
+                            >
+                              {opt}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {drillSubmitted && (
+                        <div className="mt-3 space-y-1.5 rounded-lg border border-[#E3E2E0] bg-white p-3 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span
+                              className={`font-semibold ${
+                                isRight ? 'text-[#436654]' : 'text-[#872016]'
+                              }`}
+                            >
+                              {isRight
+                                ? `✓ 答对了 · ${q.targetWord}（${q.meaning}）`
+                                : `× 正确答案：${q.targetWord}（${q.meaning}）`}
+                            </span>
+                            {matchedEntry && !matchedEntry.mastered && isRight && (
+                              <button
+                                type="button"
+                                onClick={() => onToggleMastered(matchedEntry.id)}
+                                className="text-[11px] font-medium text-[#436654] hover:underline"
+                              >
+                                ✓ 标记已掌握
+                              </button>
+                            )}
+                          </div>
+                          <p className="text-[#58413E]">{q.clue}</p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {!drillSubmitted && drillList.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={Object.keys(drillAnswers).length < drillList.length}
+                    onClick={() => setDrillSubmitted(true)}
+                    className="rounded-lg bg-[#872016] px-5 py-2 text-xs font-medium text-white hover:bg-[#6E1810] disabled:opacity-50"
+                  >
+                    提交核对
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Right: Active Sentence Creation Check */}
+          <aside className="rounded-xl border border-[#E3E2E0] bg-white p-5 space-y-4">
+            <div className="flex items-center gap-1.5 text-sm font-semibold text-[#1A1C1A]">
+              <PenLine className="h-4 w-4 text-[#872016]" />
+              选 1 个生词造句（AI 即时纠偏）
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs text-[#8B716D]">选择目标生词</label>
+              <select
+                value={sentenceTargetWord || activeDrillPool[0]?.word || ''}
+                onChange={(e) => {
+                  setSentenceTargetWord(e.target.value);
+                  setSentenceResult(null);
+                }}
+                className="font-english w-full rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-3 py-2 text-sm text-[#1A1C1A] outline-none focus:border-[#872016]"
+              >
+                {activeDrillPool.slice(0, 20).map((it) => (
+                  <option key={it.id} value={it.word}>
+                    {it.word} — {it.meaning.slice(0, 18)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <textarea
+              rows={3}
+              value={studentSentence}
+              onChange={(e) => setStudentSentence(e.target.value)}
+              placeholder={`用 "${sentenceTargetWord || activeDrillPool[0]?.word || ''}" 写一句英文...`}
+              className="font-english w-full resize-none rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3 text-sm leading-relaxed text-[#1A1C1A] outline-none focus:border-[#872016]"
+            />
+
+            <button
+              type="button"
+              disabled={checkingSentence || !studentSentence.trim()}
+              onClick={handleCheckSentence}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#436654] py-2.5 text-xs font-medium text-white transition hover:bg-[#355243] disabled:opacity-50"
+            >
+              {checkingSentence && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              检查用法与搭配
+            </button>
+
+            {sentenceResult && (
+              <div className="space-y-2 rounded-xl border border-[#E3E2E0] bg-[#FAF9F6] p-3.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span
+                    className={`font-semibold ${
+                      sentenceResult.passed ? 'text-[#436654]' : 'text-[#872016]'
+                    }`}
+                  >
+                    {sentenceResult.passed ? '✓ 用法准确' : '再微调一下'} · {sentenceResult.score} 分
+                  </span>
+                </div>
+                <p className="leading-relaxed text-[#58413E]">{sentenceResult.feedbackZh}</p>
+                <div className="rounded-lg bg-white p-2.5 ring-1 ring-[#E3E2E0]">
+                  <div className="mb-0.5 text-[11px] text-[#8B716D]">地道参考</div>
+                  <p className="font-english text-[13.5px] text-[#1A1C1A]">
+                    {sentenceResult.polishedEn}
+                  </p>
+                </div>
+                <div className="text-[11.5px] text-[#436654]">
+                  高频搭配：{sentenceResult.collocationTip}
+                </div>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+
+      {/* Mode 1: Classic Two-Column Word List */}
+      {viewMode === 'list' && (
+        <>
+          {/* Filter Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex rounded-lg bg-[#EFEEEB] p-0.5 text-xs">
           {[
@@ -347,6 +834,8 @@ export const VocabBookPage: React.FC<Props> = ({
             </button>
           </aside>
         </div>
+      )}
+        </>
       )}
     </div>
   );

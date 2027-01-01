@@ -795,6 +795,7 @@ export function App() {
           ) : appMode === 'vocab' ? (
             <VocabBookPage
               items={vocabBook}
+              config={config}
               onToggleMastered={handleToggleMastered}
               onDelete={handleDeleteVocab}
               onJumpToSentence={(sent) =>

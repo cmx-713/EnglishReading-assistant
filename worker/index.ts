@@ -223,8 +223,37 @@ function buildMessagesForAction(body: AiRequestBody):
         ],
         jsonMode: true,
         useVision: false,
-        temperature: 0.3,
-        cacheSignature: `cloze:${text.slice(0, 600)}`,
+        temperature: 0.35,
+        cacheSignature: `cloze_v2:${text.slice(0, 600)}`,
+      };
+    }
+
+    case 'vocab_drill': {
+      const text = safeStr(body.text, 1500);
+      if (!text) return { error: '缺少目标生词列表 text' };
+      return {
+        messages: [
+          { role: 'system', content: SERVER_PROMPTS.vocab_drill },
+          { role: 'user', content: text },
+        ],
+        jsonMode: true,
+        useVision: false,
+        temperature: 0.35,
+      };
+    }
+
+    case 'vocab_sentence_check': {
+      const word = safeStr(body.word, 80);
+      const studentSentence = safeStr(body.studentSentence, 400);
+      if (!word || !studentSentence) return { error: '缺少目标生词或学生造句' };
+      return {
+        messages: [
+          { role: 'system', content: SERVER_PROMPTS.vocab_sentence_check },
+          { role: 'user', content: `目标生词：${word}\n学生造句：${studentSentence}` },
+        ],
+        jsonMode: true,
+        useVision: false,
+        temperature: 0.25,
       };
     }
 
