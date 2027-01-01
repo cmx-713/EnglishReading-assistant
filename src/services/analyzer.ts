@@ -1,4 +1,5 @@
 import {
+  AdaptedPassageVersion,
   CefrLevel,
   ImitationFeedback,
   ModelConfig,
@@ -74,12 +75,12 @@ export interface ServerProxyStatus {
 let cachedProxyStatus: ServerProxyStatus | null = null;
 
 /**
- * 探活 Cloudflare Pages Functions 服务端内置代理（本地 npm run dev 时自动静默返回 false）
+ * 探活 Cloudflare Workers 安全业务代理 (/api/ai)
  */
 export async function detectServerProxy(): Promise<ServerProxyStatus> {
   if (cachedProxyStatus) return cachedProxyStatus;
   try {
-    const res = await fetch('/api/chat', { method: 'GET' });
+    const res = await fetch('/api/ai', { method: 'GET' });
     if (res.ok) {
       const contentType = res.headers.get('content-type') || '';
       if (contentType.includes('application/json')) {
@@ -93,7 +94,7 @@ export async function detectServerProxy(): Promise<ServerProxyStatus> {
       }
     }
   } catch {
-    // Local Vite dev server without Pages Functions
+    // Local Vite dev server without Cloudflare Worker
   }
   cachedProxyStatus = { configured: false, model: null, hasVision: false };
   return cachedProxyStatus;
@@ -103,55 +104,17 @@ function hasAvailableAI(config: ModelConfig): boolean {
   return Boolean(config.apiKey.trim() || cachedProxyStatus?.configured);
 }
 
-async function callChatCompletion(
-  config: ModelConfig,
-  messages: Array<{ role: string; content: unknown }>,
-  options?: { jsonMode?: boolean; useVision?: boolean; temperature?: number }
+/**
+ * 通过后端安全路由 /api/ai 调用（提示词锁死在服务端，防止接口被滥用）
+ */
+async function callSecureWorkerAction(
+  action: string,
+  payload: Record<string, unknown>
 ): Promise<string> {
-  // 1. If user entered their own API Key, call their configured endpoint directly
-  if (config.apiKey.trim()) {
-    const endpoint = `${config.baseUrl.replace(/\/+$/, '')}/chat/completions`;
-    const model = options?.useVision ? config.visionModel || config.model : config.model;
-
-    const body: Record<string, unknown> = {
-      model,
-      messages,
-      temperature: options?.temperature ?? 0.25,
-    };
-    if (options?.jsonMode) {
-      body.response_format = { type: 'json_object' };
-    }
-
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.apiKey.trim()}`,
-      },
-      body: JSON.stringify(body),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`模型接口返回 ${res.status}: ${errText.slice(0, 200) || res.statusText}`);
-    }
-
-    const data = await res.json();
-    const content = data?.choices?.[0]?.message?.content;
-    if (!content) throw new Error('模型未返回有效文本内容');
-    return typeof content === 'string' ? content : JSON.stringify(content);
-  }
-
-  // 2. Otherwise, call Cloudflare Pages Functions built-in proxy (/api/chat)
-  const proxyRes = await fetch('/api/chat', {
+  const proxyRes = await fetch('/api/ai', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      messages,
-      jsonMode: options?.jsonMode,
-      useVision: options?.useVision,
-      temperature: options?.temperature ?? 0.25,
-    }),
+    body: JSON.stringify({ action, ...payload }),
   });
 
   if (!proxyRes.ok) {
@@ -165,6 +128,56 @@ async function callChatCompletion(
   const content = data?.choices?.[0]?.message?.content;
   if (!content) throw new Error('模型未返回有效文本内容');
   return typeof content === 'string' ? content : JSON.stringify(content);
+}
+
+async function callDirectUserKey(
+  config: ModelConfig,
+  messages: Array<{ role: string; content: unknown }>,
+  options?: { jsonMode?: boolean; useVision?: boolean; temperature?: number }
+): Promise<string> {
+  const endpoint = `${config.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  const model = options?.useVision ? config.visionModel || config.model : config.model;
+
+  const body: Record<string, unknown> = {
+    model,
+    messages,
+    temperature: options?.temperature ?? 0.25,
+  };
+  if (options?.jsonMode) {
+    body.response_format = { type: 'json_object' };
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${config.apiKey.trim()}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`模型接口返回 ${res.status}: ${errText.slice(0, 200) || res.statusText}`);
+  }
+
+  const data = await res.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) throw new Error('模型未返回有效文本内容');
+  return typeof content === 'string' ? content : JSON.stringify(content);
+}
+
+async function callAiTask(
+  config: ModelConfig,
+  action: string,
+  workerPayload: Record<string, unknown>,
+  directMessages: Array<{ role: string; content: unknown }>,
+  options?: { jsonMode?: boolean; useVision?: boolean; temperature?: number }
+): Promise<string> {
+  if (config.apiKey.trim()) {
+    return callDirectUserKey(config, directMessages, options);
+  }
+  return callSecureWorkerAction(action, workerPayload);
 }
 
 /**
@@ -212,8 +225,10 @@ export async function triageParagraph(
     return splitParagraphHeuristic(text);
   }
   try {
-    const raw = await callChatCompletion(
+    const raw = await callAiTask(
       config,
+      'triage_paragraph',
+      { text },
       [
         { role: 'system', content: PARAGRAPH_TRIAGE_SYSTEM_PROMPT },
         { role: 'user', content: text },
@@ -470,8 +485,10 @@ export async function analyzeSentenceQuick(
     return buildOfflineFallbackAnalysis(normalized);
   }
 
-  const raw = await callChatCompletion(
+  const raw = await callAiTask(
     config,
+    'fast_clause',
+    { text: normalized },
     [
       { role: 'system', content: FAST_PASSAGE_CLAUSE_PROMPT },
       { role: 'user', content: normalized },
@@ -524,8 +541,10 @@ export async function analyzeSentence(
     return buildOfflineFallbackAnalysis(normalized);
   }
 
-  const raw = await callChatCompletion(
+  const raw = await callAiTask(
     config,
+    'analyze_sentence',
+    { text: normalized },
     [
       { role: 'system', content: MAIN_ANALYSIS_SYSTEM_PROMPT },
       { role: 'user', content: `请解析以下英语长难句：\n${normalized}` },
@@ -576,7 +595,19 @@ export async function askTutor(
     { role: 'user', content: question },
   ];
 
-  return callChatCompletion(config, messages, { temperature: 0.4 });
+  return callAiTask(
+    config,
+    'tutor',
+    {
+      sentence: analysis.sentence,
+      focusedNode: focusedNodeLabel,
+      analysisSummary: summary,
+      question,
+      history: history.slice(-6),
+    },
+    messages,
+    { temperature: 0.4 }
+  );
 }
 
 /**
@@ -619,8 +650,15 @@ export async function evaluateImitation(
     analysis.rewrites.template.formula
   );
 
-  const raw = await callChatCompletion(
+  const raw = await callAiTask(
     config,
+    'imitation',
+    {
+      sentence: analysis.sentence,
+      pattern: analysis.rewrites.template.pattern,
+      formula: analysis.rewrites.template.formula,
+      studentSentence,
+    },
     [
       { role: 'system', content: sysPrompt },
       { role: 'user', content: `我的仿写句子是：${studentSentence}` },
@@ -645,8 +683,10 @@ export async function extractTextFromImage(
     );
   }
 
-  const content = await callChatCompletion(
+  const content = await callAiTask(
     config,
+    mode === 'passage' ? 'ocr_passage' : 'ocr_sentence',
+    { imageDataUrl: base64DataUrl },
     [
       {
         role: 'user',
@@ -741,8 +781,10 @@ export async function analyzePassage(
   "crossReferences": [{ "expression": "文中跨句指代词(如 This trend)", "refersTo": "指代前文具体内容" }],
   "paragraphMeta": [{ "index": 0, "roleLabel": "2-4字功能标签如背景引入/转折论证", "gistZh": "一句话中文段意" }]
 }`;
-    const raw = await callChatCompletion(
+    const raw = await callAiTask(
       config,
+      'analyze_passage',
+      { text: normalized.slice(0, 6000), paragraphCount: paragraphs.length },
       [
         { role: 'system', content: prompt },
         { role: 'user', content: normalized.slice(0, 6000) },
@@ -786,8 +828,10 @@ export async function translateParagraph(
   if (!hasAvailableAI(config)) {
     return '当前处于离线演示模式；点击左下角「模型配置」接入 DeepSeek / 通义千问 / 智谱 / OpenAI 后，即可按需生成任意导入文章的流畅段落译文。';
   }
-  const res = await callChatCompletion(
+  const res = await callAiTask(
     config,
+    'translate_paragraph',
+    { text: paragraphText },
     [
       {
         role: 'system',
@@ -851,8 +895,10 @@ export async function generatePassageQuiz(
   ]
 }`;
 
-  const raw = await callChatCompletion(
+  const raw = await callAiTask(
     config,
+    'passage_quiz',
+    { text: numberedText.slice(0, 6000) },
     [
       { role: 'system', content: prompt },
       { role: 'user', content: numberedText.slice(0, 6000) },
@@ -942,8 +988,10 @@ export async function generatePassageCloze(
     }
   ]
 }`;
-    const raw = await callChatCompletion(
+    const raw = await callAiTask(
       config,
+      'passage_cloze',
+      { text: numberedText.slice(0, 6000) },
       [
         { role: 'system', content: prompt },
         { role: 'user', content: numberedText.slice(0, 6000) },
@@ -995,8 +1043,10 @@ export async function lookupWordDetail(
   "exampleEn": "一句包含该词的地道英文例句",
   "exampleZh": "对应中文翻译"
 }`;
-    const raw = await callChatCompletion(
+    const raw = await callAiTask(
       config,
+      'lookup_word',
+      { word: clean, contextSentence },
       [
         { role: 'system', content: prompt },
         { role: 'user', content: `单词：${clean}\n所在句：${contextSentence}` },
@@ -1026,4 +1076,126 @@ export async function lookupWordDetail(
       exampleZh: '',
     };
   }
+}
+
+/**
+ * 将英文篇章段落转为结构化 PassageParagraph[]
+ */
+export function buildParagraphsFromTexts(
+  rawParagraphs: Array<{ text: string; translationZh?: string }>,
+  prefix = 'adp'
+): PassageParagraph[] {
+  const clausesRegex =
+    /\b(which|that|who|whom|whose|wherever|whatever|although|though|while|whereas|because|unless|if|when|where)\b/gi;
+
+  return rawParagraphs.map((item, pIdx) => {
+    const cleanText = item.text.replace(/\s+/g, ' ').trim();
+    const sents = cleanText
+      .split(/(?<=[.!?])\s+(?=[A-Z"“'])/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+
+    return {
+      index: pIdx,
+      roleLabel:
+        pIdx === 0
+          ? '引入段'
+          : pIdx === rawParagraphs.length - 1
+            ? '总结段'
+            : `展开段 ${pIdx + 1}`,
+      gistZh: '',
+      translationZh: item.translationZh,
+      sentences: sents.map((text, sIdx) => {
+        const words = text.split(/\s+/).length;
+        const commas = (text.match(/,/g) || []).length;
+        const hits = (text.match(clausesRegex) || []).length;
+        const difficulty = Math.min(
+          5,
+          Math.max(1, Math.round(words / 10 + commas * 0.55 + hits * 0.75))
+        );
+        const isComplex = difficulty >= 3 || words >= 20;
+        const startsWithTurn =
+          /^(However|Nevertheless|Yet|But|Therefore|Consequently|Ultimately)\b/i.test(text);
+        return {
+          id: `${prefix}-p${pIdx}-s${sIdx}`,
+          paragraphIndex: pIdx,
+          text,
+          isComplex,
+          isTopicSentence: sIdx === 0 || startsWithTurn,
+          difficulty,
+          tag:
+            hits >= 2
+              ? '多从句嵌套'
+              : commas >= 2
+                ? '多修饰/非谓语'
+                : isComplex
+                  ? '长难句'
+                  : undefined,
+        };
+      }),
+    };
+  });
+}
+
+/**
+ * AI 一键阶梯难度自适应（原版 ↔ 四级标准 B2 ↔ 基础支架 B1）
+ * 优先命中文章内置的分级支架版本（0ms 秒切），未内置时通过安全后端 /api/ai 或自定义 Key 实时改写
+ */
+export async function adaptPassageDifficulty(
+  passage: PassageAnalysis,
+  targetLevel: 'b1' | 'b2',
+  config: ModelConfig
+): Promise<AdaptedPassageVersion> {
+  const prebuilt = passage.adaptedVersions?.[targetLevel];
+  if (prebuilt && prebuilt.paragraphs.length > 0) {
+    return prebuilt;
+  }
+
+  if (!hasAvailableAI(config)) {
+    throw new Error(
+      '当前为自定义导入文章且未连接在线模型：请点击左下角「模型配置」接入 API，或在导览大厅体验已内置 B1/B2/原版三级支架的精选文章。'
+    );
+  }
+
+  const fullText = passage.paragraphs
+    .map((p) => p.sentences.map((s) => s.text).join(' '))
+    .join('\n\n')
+    .slice(0, 6500);
+
+  const levelGuide =
+    targetLevel === 'b1'
+      ? '大学英语基础支架级（CEFR B1，大一友好）：拆分长从句为清晰短句，替换低频学术词为高频基础词，保留原观点与事实。'
+      : '大学英语四级标准级（CEFR B2，大二主流）：简化生僻 C1/C2 词与晦涩倒装，保留常见从句与流畅书面语感。';
+
+  const directPrompt = `你是大学英语分级阅读改写专家。请将输入的英文文章逐段改写为【${levelGuide}】，保持相同段落数与顺序，严格返回 JSON：
+{
+  "noteZh": "一句话概括支架调整策略",
+  "paragraphs": [{ "text": "改写后英文段落", "translationZh": "对应中文译文" }]
+}`;
+
+  const raw = await callAiTask(
+    config,
+    'adapt_difficulty',
+    { text: fullText, targetLevel },
+    [
+      { role: 'system', content: directPrompt },
+      { role: 'user', content: fullText },
+    ],
+    { jsonMode: true, temperature: 0.3 }
+  );
+
+  const parsed = JSON.parse(extractJson(raw));
+  if (!Array.isArray(parsed.paragraphs) || parsed.paragraphs.length === 0) {
+    throw new Error('模型未返回有效的分级改写段落，请重试。');
+  }
+
+  return {
+    level: targetLevel,
+    noteZh:
+      parsed.noteZh ||
+      (targetLevel === 'b1'
+        ? '已切换为基础支架版 (B1)：拆分多层长难从句并替换为大一高频词。'
+        : '已切换为四级标准版 (B2)：适度简化低频学术词，保留地道书面表达。'),
+    paragraphs: buildParagraphsFromTexts(parsed.paragraphs, targetLevel),
+  };
 }

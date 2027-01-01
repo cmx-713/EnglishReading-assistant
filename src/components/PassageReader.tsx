@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,19 +9,26 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
+  Compass,
   Copy,
+  Eye,
+  EyeOff,
   FileUp,
   HelpCircle,
   ImagePlus,
+  Layers,
   Loader2,
   MapPin,
   MessageSquareText,
   Sparkles,
+  Square,
   Volume2,
   X,
   XCircle,
 } from 'lucide-react';
 import {
+  AdaptedPassageVersion,
+  DifficultyVariant,
   ModelConfig,
   PassageAnalysis,
   PassageClozeQuestion,
@@ -43,6 +50,7 @@ import {
 } from '../utils/cefr';
 import { parseArticleFile } from '../utils/fileImporter';
 import {
+  adaptPassageDifficulty,
   analyzePassage,
   analyzeSentenceQuick,
   extractTextFromImage,
@@ -60,6 +68,7 @@ interface Props {
   onAddVocab: (entry: Omit<SavedVocabEntry, 'id' | 'addedAt'>) => void;
   onJumpToSingleMode: (sentence: string, preloaded?: SentenceAnalysis) => void;
   onOpenTutor: () => void;
+  onBackToDiscovery?: () => void;
   onRecordSentence?: (analysis: SentenceAnalysis) => void;
   onRecordQuiz?: (item: {
     passageTitle: string;
@@ -86,6 +95,7 @@ export const PassageReader: React.FC<Props> = ({
   onAddVocab,
   onJumpToSingleMode,
   onOpenTutor,
+  onBackToDiscovery,
   onRecordSentence,
   onRecordQuiz,
 }) => {
@@ -96,6 +106,22 @@ export const PassageReader: React.FC<Props> = ({
   const cefrFilter: CefrFilter = 'B2';
   const [fontSize, setFontSize] = useState<'base' | 'lg'>('base');
   const [hoveredSentenceId, setHoveredSentenceId] = useState<string | null>(null);
+
+  // Adaptive difficulty scaffolding (Original <-> CET-4 B2 <-> Foundation B1)
+  const [difficultyVariant, setDifficultyVariant] = useState<DifficultyVariant>('original');
+  const [adaptedCache, setAdaptedCache] = useState<
+    Partial<Record<'b1' | 'b2', AdaptedPassageVersion>>
+  >(passage.adaptedVersions || {});
+  const [adaptingLevel, setAdaptingLevel] = useState<'b1' | 'b2' | null>(null);
+  const [adaptError, setAdaptError] = useState<string | null>(null);
+
+  // Audio playback state (full passage & per-paragraph)
+  const [speechRate, setSpeechRate] = useState<number>(0.92);
+  const [speakingTarget, setSpeakingTarget] = useState<string | null>(null);
+
+  // Vocab mask self-test state (anti-passive reading)
+  const [maskVocabMeanings, setMaskVocabMeanings] = useState(false);
+  const [revealedWords, setRevealedWords] = useState<Record<string, boolean>>({});
 
   // On-demand paragraph translations
   const [openTranslations, setOpenTranslations] = useState<Record<number, boolean>>({});
@@ -133,9 +159,33 @@ export const PassageReader: React.FC<Props> = ({
   const [clozeAnswers, setClozeAnswers] = useState<Record<string, string>>({});
   const [clozeSubmitted, setClozeSubmitted] = useState(false);
 
+  const activeParagraphs = useMemo(() => {
+    if (difficultyVariant === 'original') return passage.paragraphs;
+    return adaptedCache[difficultyVariant]?.paragraphs || passage.paragraphs;
+  }, [passage.paragraphs, difficultyVariant, adaptedCache]);
+
+  const activeDifficultyNote =
+    difficultyVariant === 'original' ? null : adaptedCache[difficultyVariant]?.noteZh || null;
+
+  useEffect(() => {
+    setDifficultyVariant('original');
+    setAdaptedCache(passage.adaptedVersions || {});
+    setAdaptingLevel(null);
+    setAdaptError(null);
+    setOpenTranslations({});
+    setTranslationCache({});
+    setSelectedSentence(null);
+    setActiveWord(null);
+    setRevealedWords({});
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingTarget(null);
+  }, [passage.rawText, passage.id]);
+
   const allSentences = useMemo(
-    () => passage.paragraphs.flatMap((p) => p.sentences),
-    [passage]
+    () => activeParagraphs.flatMap((p) => p.sentences),
+    [activeParagraphs]
   );
   const complexSentences = useMemo(
     () => allSentences.filter((s) => s.isComplex),
@@ -165,13 +215,62 @@ export const PassageReader: React.FC<Props> = ({
   const isSavedWord = (w: string) =>
     vocabBook.some((v) => v.word.toLowerCase() === w.toLowerCase());
 
-  const speak = (text: string, rate = 0.92) => {
+  const speak = (text: string, rate = speechRate, targetKey?: string) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (targetKey && speakingTarget === targetKey) {
+      window.speechSynthesis.cancel();
+      setSpeakingTarget(null);
+      return;
+    }
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'en-US';
     utter.rate = rate;
+    if (targetKey) {
+      setSpeakingTarget(targetKey);
+      utter.onend = () => setSpeakingTarget((curr) => (curr === targetKey ? null : curr));
+      utter.onerror = () => setSpeakingTarget((curr) => (curr === targetKey ? null : curr));
+    }
     window.speechSynthesis.speak(utter);
+  };
+
+  const handleSpeakFullPassage = () => {
+    const fullText = activeParagraphs
+      .map((p) => p.sentences.map((s) => s.text).join(' '))
+      .join(' ');
+    speak(fullText, speechRate, 'full-passage');
+  };
+
+  const handleSwitchDifficulty = async (target: DifficultyVariant) => {
+    if (target === difficultyVariant) return;
+    setAdaptError(null);
+    if (target === 'original') {
+      setDifficultyVariant('original');
+      setOpenTranslations({});
+      setSelectedSentence(null);
+      setActiveWord(null);
+      return;
+    }
+    if (adaptedCache[target]) {
+      setDifficultyVariant(target);
+      setOpenTranslations({});
+      setSelectedSentence(null);
+      setActiveWord(null);
+      return;
+    }
+    setAdaptingLevel(target);
+    try {
+      const adapted = await adaptPassageDifficulty(passage, target, config);
+      setAdaptedCache((prev) => ({ ...prev, [target]: adapted }));
+      setDifficultyVariant(target);
+      setOpenTranslations({});
+      setSelectedSentence(null);
+      setActiveWord(null);
+    } catch (err) {
+      setAdaptError(err instanceof Error ? err.message : '难度调节失败，请稍后重试');
+    } finally {
+      setAdaptingLevel(null);
+    }
   };
 
   const resetPassageTransientState = () => {
@@ -718,19 +817,135 @@ export const PassageReader: React.FC<Props> = ({
         <div className="space-y-5">
           <article className="rounded-xl border border-[#E3E2E0] bg-white px-7 py-8 sm:px-9">
             <header className="mb-6 border-b border-[#E3E2E0]/80 pb-5">
-              <h1 className="font-english text-[28px] font-semibold leading-[1.35] tracking-tight text-[#1A1C1A]">
+              {/* Top Breadcrumb & Course Metadata */}
+              {(onBackToDiscovery || passage.unitRef || passage.sourceLabel) && (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onBackToDiscovery && (
+                      <button
+                        type="button"
+                        onClick={onBackToDiscovery}
+                        className="inline-flex items-center gap-1 rounded-md bg-[#F4F3F1] px-2.5 py-1 text-[11px] font-medium text-[#58413E] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A]"
+                      >
+                        <Compass className="h-3 w-3 text-[#872016]" />
+                        返回导览大厅
+                      </button>
+                    )}
+                    {passage.unitRef && (
+                      <span className="rounded-md bg-[#FCDBD6]/45 px-2 py-0.5 text-[11px] font-semibold text-[#872016]">
+                        {passage.unitRef}
+                      </span>
+                    )}
+                    {passage.sourceLabel && (
+                      <span className="text-[11px] text-[#8B716D]">{passage.sourceLabel}</span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <h1 className="font-english text-[26px] font-semibold leading-[1.35] tracking-tight text-[#1A1C1A] sm:text-[28px]">
                 {passage.title}
               </h1>
-              <p className="mt-2 text-xs text-[#8B716D]">
-                点击单词右侧查词与例句 · 悬停句尾可拆解长难句或按需查看译文
+              {passage.titleZh && (
+                <p className="mt-1 text-[13.5px] font-medium text-[#58413E]">{passage.titleZh}</p>
+              )}
+
+              {/* Adaptive Difficulty & Full-Passage Audio Bar */}
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#FAF9F6] px-3.5 py-2.5 ring-1 ring-[#E3E2E0]/80">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#58413E]">
+                    <Layers className="h-3.5 w-3.5 text-[#872016]" />
+                    阶梯难度：
+                  </span>
+                  <div className="inline-flex rounded-lg bg-[#EFEEEB] p-0.5 text-[11.5px]">
+                    {(
+                      [
+                        { id: 'original' as const, label: '原版' },
+                        { id: 'b2' as const, label: '四级 B2' },
+                        { id: 'b1' as const, label: '基础支架 B1' },
+                      ]
+                    ).map((opt) => {
+                      const active = difficultyVariant === opt.id;
+                      const isLoadingThis = adaptingLevel === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={adaptingLevel !== null}
+                          onClick={() => handleSwitchDifficulty(opt.id)}
+                          className={`inline-flex items-center gap-1 rounded-[6px] px-2.5 py-1 font-medium transition ${
+                            active
+                              ? 'bg-white text-[#872016] shadow-[0_1px_2px_rgba(0,0,0,0.05)]'
+                              : 'text-[#58413E] hover:text-[#1A1C1A]'
+                          } disabled:opacity-60`}
+                        >
+                          {isLoadingThis && <Loader2 className="h-3 w-3 animate-spin" />}
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSpeakFullPassage}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                      speakingTarget === 'full-passage'
+                        ? 'border-[#872016] bg-[#FCDBD6]/45 text-[#872016]'
+                        : 'border-[#E3E2E0] bg-white text-[#1A1C1A] hover:bg-[#F4F3F1]'
+                    }`}
+                  >
+                    {speakingTarget === 'full-passage' ? (
+                      <>
+                        <Square className="h-3 w-3 fill-current" />
+                        停止朗读
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="h-3.5 w-3.5 text-[#872016]" />
+                        朗读全文
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSpeechRate((r) => (r < 0.9 ? 0.95 : r < 1.05 ? 1.12 : 0.8))
+                    }
+                    className="font-mono-num rounded-lg border border-[#E3E2E0] bg-white px-2 py-1 text-[11px] font-medium text-[#58413E] hover:bg-[#F4F3F1]"
+                    title="切换朗读语速"
+                  >
+                    {speechRate < 0.9 ? '0.8x' : speechRate < 1.05 ? '1.0x' : '1.15x'}
+                  </button>
+                </div>
+              </div>
+
+              {activeDifficultyNote && (
+                <div className="mt-2.5 rounded-lg border border-[#436654]/25 bg-[#C2E9D3]/25 px-3 py-2 text-[12px] text-[#436654]">
+                  {activeDifficultyNote}
+                </div>
+              )}
+
+              {adaptError && (
+                <div className="mt-2.5 rounded-lg border border-[#872016]/30 bg-[#FCDBD6]/45 px-3 py-2 text-[12px] text-[#872016]">
+                  {adaptError}
+                </div>
+              )}
+
+              <p className="mt-3 text-xs text-[#8B716D]">
+                点击单词右侧查词与例句 · 悬停句尾可拆解长难句 · 段尾支持分段朗读与按需译文
               </p>
             </header>
 
             <div className="space-y-6">
-              {passage.paragraphs.map((para) => {
+              {activeParagraphs.map((para) => {
                 const isTransOpen = Boolean(openTranslations[para.index]);
                 const transText = para.translationZh || translationCache[para.index];
                 const isTranslating = translatingIdx === para.index;
+                const paraSpeakKey = `para-${difficultyVariant}-${para.index}`;
+                const isParaSpeaking = speakingTarget === paraSpeakKey;
 
                 return (
                   <div key={para.index} className="group">
@@ -782,6 +997,25 @@ export const PassageReader: React.FC<Props> = ({
                                 </button>
                                 {isLastInPara && (
                                   <>
+                                    <span className="text-[#E3E2E0]">·</span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        speak(
+                                          para.sentences.map((item) => item.text).join(' '),
+                                          speechRate,
+                                          paraSpeakKey
+                                        )
+                                      }
+                                      className={`transition ${
+                                        isParaSpeaking
+                                          ? 'font-semibold text-[#872016]'
+                                          : 'text-[#8B716D] hover:text-[#1A1C1A]'
+                                      }`}
+                                      title="朗读本段"
+                                    >
+                                      {isParaSpeaking ? '停' : '听'}
+                                    </button>
                                     <span className="text-[#E3E2E0]">·</span>
                                     <button
                                       type="button"
@@ -1510,13 +1744,42 @@ export const PassageReader: React.FC<Props> = ({
               )}
             </section>
           ) : (
-            /* Editorial Clean High-Level Vocabulary List (Matching clause_2) */
+            /* Editorial Clean High-Level Vocabulary List (With Anti-Passive Mask Self-Test) */
             <section className="rounded-xl border border-[#E3E2E0] bg-white p-5">
-              <div className="mb-3 flex items-center gap-2">
-                <BookOpen className="h-4 w-4 text-[#436654]" />
-                <h3 className="text-[14px] font-semibold text-[#1A1C1A]">
-                  本篇高阶词 ({passageCefrWords.length})
-                </h3>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <BookOpen className="h-4 w-4 text-[#436654]" />
+                  <h3 className="text-[14px] font-semibold text-[#1A1C1A]">
+                    本篇高阶词 ({passageCefrWords.length})
+                  </h3>
+                </div>
+                {passageCefrWords.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMaskVocabMeanings((v) => !v);
+                      setRevealedWords({});
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                      maskVocabMeanings
+                        ? 'bg-[#FCDBD6]/50 text-[#872016]'
+                        : 'bg-[#F4F3F1] text-[#58413E] hover:text-[#1A1C1A]'
+                    }`}
+                    title="遮挡中文释义，先回忆再点击核对，防范被动浏览"
+                  >
+                    {maskVocabMeanings ? (
+                      <>
+                        <Eye className="h-3 w-3" />
+                        显示释义
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="h-3 w-3" />
+                        遮挡自测
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
 
               {passageCefrWords.length === 0 ? (
@@ -1528,6 +1791,7 @@ export const PassageReader: React.FC<Props> = ({
                   {passageCefrWords.map(({ meta, sentence }) => {
                     const saved = isSavedWord(meta.lemma);
                     const examTag = getExamTagForCefr(meta.cefr, meta.lemma);
+                    const isMasked = maskVocabMeanings && !revealedWords[meta.lemma];
                     return (
                       <div
                         key={meta.lemma}
@@ -1591,9 +1855,22 @@ export const PassageReader: React.FC<Props> = ({
                             </button>
                           </div>
                         </div>
-                        <p className="mt-0.5 truncate text-xs text-[#58413E]">
-                          {meta.meaning}
-                        </p>
+                        {isMasked ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRevealedWords((prev) => ({ ...prev, [meta.lemma]: true }));
+                            }}
+                            className="mt-1 inline-flex items-center gap-1 rounded bg-[#F4F3F1] px-2 py-0.5 text-[11px] text-[#8B716D] transition hover:bg-[#EFEEEB] hover:text-[#872016]"
+                          >
+                            点击揭晓中文释义
+                          </button>
+                        ) : (
+                          <p className="mt-0.5 truncate text-xs text-[#58413E]">
+                            {meta.meaning}
+                          </p>
+                        )}
                       </div>
                     );
                   })}

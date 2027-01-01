@@ -6,6 +6,7 @@ import {
   BookMarked,
   BookOpen,
   BookOpenText,
+  Compass,
   ImagePlus,
   Loader2,
   PanelLeftClose,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   ChatMessage,
+  DiscoveryArticle,
   LearningRecords,
   ModelConfig,
   ParagraphSentence,
@@ -23,7 +25,8 @@ import {
   SavedVocabEntry,
   SentenceAnalysis,
 } from './types';
-import { PRESET_ANALYSES, SAMPLE_PASSAGE } from './data/presets';
+import { PRESET_ANALYSES } from './data/presets';
+import { DISCOVERY_ARTICLES } from './data/discoveryCatalog';
 import {
   analyzeSentence,
   detectServerProxy,
@@ -37,6 +40,7 @@ import { ViewMode } from './components/InteractiveSentenceBar';
 import { RightPanel } from './components/RightPanel';
 import { TutorDrawer } from './components/TutorDrawer';
 import { SettingsModal } from './components/Modals';
+import { DiscoveryHall } from './components/DiscoveryHall';
 import { PassageReader } from './components/PassageReader';
 import { VocabBookPage } from './components/VocabBookDrawer';
 import { LearningRecordsPage } from './components/LearningRecordsPage';
@@ -60,10 +64,10 @@ const EMPTY_RECORDS: LearningRecords = {
   quizzes: [],
 };
 
-type AppMode = 'sentence' | 'passage' | 'vocab' | 'records';
+type AppMode = 'discovery' | 'sentence' | 'passage' | 'vocab' | 'records';
 
 export function App() {
-  const [appMode, setAppMode] = useState<AppMode>('sentence');
+  const [appMode, setAppMode] = useState<AppMode>('discovery');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const [config, setConfig] = useState<ModelConfig>(() => {
@@ -103,7 +107,7 @@ export function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   // Passage reader state
-  const [passage, setPassage] = useState<PassageAnalysis>(SAMPLE_PASSAGE);
+  const [passage, setPassage] = useState<PassageAnalysis>(DISCOVERY_ARTICLES[0].passage);
 
   // Loading & UI drawers/modals
   const [loading, setLoading] = useState(false);
@@ -332,14 +336,20 @@ export function App() {
     }
   };
 
+  const handleOpenDiscoveryArticle = (article: DiscoveryArticle) => {
+    setPassage(article.passage);
+    setAppMode('passage');
+  };
+
   const navItems: {
     id: AppMode;
     label: string;
     icon: React.FC<{ className?: string }>;
     badge?: number;
   }[] = [
-    { id: 'sentence', label: '单句精析', icon: SplitSquareHorizontal },
+    { id: 'discovery', label: '导览大厅', icon: Compass },
     { id: 'passage', label: '篇章伴读', icon: BookOpenText },
+    { id: 'sentence', label: '单句精析', icon: SplitSquareHorizontal },
     { id: 'vocab', label: '生词本', icon: BookMarked, badge: vocabBook.length },
     { id: 'records', label: '学习记录', icon: BarChart3 },
   ];
@@ -483,7 +493,13 @@ export function App() {
         </header>
 
         <main className="mx-auto w-full max-w-[1140px] px-5 pt-7 sm:px-8">
-          {appMode === 'sentence' ? (
+          {appMode === 'discovery' ? (
+            <DiscoveryHall
+              onOpenArticle={handleOpenDiscoveryArticle}
+              onJumpToImport={() => setAppMode('passage')}
+              onJumpToSingleSentence={() => setAppMode('sentence')}
+            />
+          ) : appMode === 'sentence' ? (
             <>
               {/* Input Section (Matching clause_1) */}
               <section className="mb-8">
@@ -633,6 +649,7 @@ export function App() {
                 })
               }
               onOpenTutor={() => setTutorOpen(true)}
+              onBackToDiscovery={() => setAppMode('discovery')}
               onRecordSentence={recordSentenceAnalysis}
               onRecordQuiz={recordQuiz}
             />

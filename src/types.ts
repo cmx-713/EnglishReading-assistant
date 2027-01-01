@@ -153,8 +153,28 @@ export interface PassageClozeQuestion {
   evidenceSentenceId?: string;
 }
 
+export type DifficultyVariant = 'original' | 'b2' | 'b1';
+
+export type ThemeDomainId =
+  | 'growth'
+  | 'humanities'
+  | 'mission'
+  | 'digital'
+  | 'economy'
+  | 'sustainability';
+
+export type BookTag = '大英 1' | '大英 2' | '大英 3' | '大英 4' | '时文拓展';
+
+export interface AdaptedPassageVersion {
+  level: 'b1' | 'b2';
+  noteZh: string;
+  paragraphs: PassageParagraph[];
+}
+
 export interface PassageAnalysis {
+  id?: string;
   title: string;
+  titleZh?: string;
   rawText: string;
   summaryZh: string;
   logicFlow: string[];
@@ -162,6 +182,28 @@ export interface PassageAnalysis {
   paragraphs: PassageParagraph[];
   quiz?: PassageQuizQuestion[];
   clozeQuiz?: PassageClozeQuestion[];
+  themeDomain?: ThemeDomainId;
+  bookTag?: BookTag;
+  unitRef?: string;
+  cefrLevel?: CefrLevel;
+  sourceLabel?: string;
+  adaptedVersions?: Partial<Record<'b1' | 'b2', AdaptedPassageVersion>>;
+}
+
+export interface DiscoveryArticle {
+  id: string;
+  title: string;
+  titleZh: string;
+  hookZh: string;
+  themeDomain: ThemeDomainId;
+  bookTag: BookTag;
+  unitRef: string;
+  cefrLevel: CefrLevel;
+  readingMinutes: number;
+  wordCount: number;
+  sourceLabel: string;
+  keyExpressions: string[];
+  passage: PassageAnalysis;
 }
 
 export interface SavedVocabEntry {
