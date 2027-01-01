@@ -581,14 +581,9 @@ export const PassageReader: React.FC<Props> = ({
     const curatedOrCache = lookupCefrWord(word) || getCachedWordMeta(cleanWord);
 
     const localMeta = curatedOrCache
-      ? tbMatch
-        ? {
-            ...curatedOrCache,
-            examTag: tbMatch.isTextbook ? `课本复现 · ${tbMatch.unitTag}` : '词达人核心词',
-          }
-        : curatedOrCache
+      ? curatedOrCache
       : tbMatch
-        ? textbookMatchToWordMeta(tbMatch, offlineHit?.collocations)
+        ? textbookMatchToWordMeta(tbMatch, offlineHit)
         : offlineHit;
 
     if (localMeta) {
@@ -837,7 +832,7 @@ export const PassageReader: React.FC<Props> = ({
       const tooltip = isReencounter
         ? `生词本待复习词 · 跨文本重遇，点击快速核对释义`
         : tbMatch?.isTextbook
-          ? `课本复现 · ${tbMatch.unitTag}：${tbMatch.definition}`
+          ? `课本复现 · ${tbMatch.definition}`
           : attitudeTip
             ? `态度信号词：${attitudeTip}${meta ? ` | ${formatExamLevel(meta.cefr)} · ${meta.meaning}` : ''}`
             : isLogic
@@ -845,7 +840,7 @@ export const PassageReader: React.FC<Props> = ({
               : showCefr && meta
                 ? `${formatExamLevel(meta.cefr)} · ${meta.meaning}`
                 : tbMatch
-                  ? `词达人核心词：${tbMatch.definition}`
+                  ? `词达人核心词 · ${tbMatch.definition}`
                   : '点击在右侧查看释义与例句';
 
       return (
@@ -1276,11 +1271,10 @@ export const PassageReader: React.FC<Props> = ({
                           key={item.match.lemma}
                           type="button"
                           onClick={() => handleWordClick(item.surfaceWord, item.sentence)}
-                          className="inline-flex items-center gap-1 rounded-full bg-[#E6F4F1] px-2.5 py-0.5 text-[11.5px] font-medium text-[#115E59] transition hover:bg-[#CCF0E7]"
-                          title={`${item.match.unitTag}：${item.match.definition}`}
+                          className="font-english inline-flex items-center rounded-full bg-[#E6F4F1] px-2.5 py-0.5 text-[11.5px] font-medium text-[#115E59] transition hover:bg-[#CCF0E7]"
+                          title={`课本复现 · ${item.match.definition}`}
                         >
-                          <span className="font-english">{item.match.lemma}</span>
-                          <span className="text-[10px] opacity-75">{item.match.unitTag}</span>
+                          {item.match.lemma}
                         </button>
                       ))}
                     </div>

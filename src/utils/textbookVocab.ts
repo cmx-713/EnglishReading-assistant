@@ -110,16 +110,16 @@ export function lookupTextbookWord(rawWord: string): TextbookVocabMatch | null {
 
 export function textbookMatchToWordMeta(
   match: TextbookVocabMatch,
-  fallbackCollocations?: Array<{ en: string; zh: string }>
+  offlineFallback?: CefrWordMeta | null
 ): CefrWordMeta {
   return {
     lemma: match.lemma,
-    cefr: match.isTextbook ? 'B2' : 'B2',
-    examTag: match.isTextbook ? `课本复现 · ${match.unitTag}` : '词达人核心词',
-    pos: 'core',
-    phonetic: '',
+    cefr: offlineFallback?.cefr || 'B2',
+    examTag: offlineFallback?.examTag || '四级核心',
+    pos: offlineFallback?.pos || 'word',
+    phonetic: offlineFallback?.phonetic || '',
     meaning: match.definition,
-    collocations: fallbackCollocations,
+    collocations: offlineFallback?.collocations,
     exampleEn: match.exampleEn,
     exampleZh: match.exampleZh,
   };
