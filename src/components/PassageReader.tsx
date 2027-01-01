@@ -52,6 +52,7 @@ import {
   splitTextWithPhrases,
 } from '../utils/cefr';
 import { parseArticleFile } from '../utils/fileImporter';
+import { lookupOfflineDictWord, preloadOfflineDict } from '../utils/offlineDict';
 import {
   pauseSpeech,
   resumeSpeech,
@@ -197,6 +198,7 @@ export const PassageReader: React.FC<Props> = ({
 
   // Right panel state
   const [activeWord, setActiveWord] = useState<ActiveWordState | null>(null);
+  const [enrichingWord, setEnrichingWord] = useState(false);
   const [selectedSentence, setSelectedSentence] = useState<PassageSentence | null>(null);
   const [sentenceCache, setSentenceCache] = useState<Record<string, SentenceAnalysis>>({});
   const [sentenceLoading, setSentenceLoading] = useState(false);
@@ -238,6 +240,10 @@ export const PassageReader: React.FC<Props> = ({
 
   const activeDifficultyNote =
     difficultyVariant === 'original' ? null : adaptedCache[difficultyVariant]?.noteZh || null;
+
+  useEffect(() => {
+    preloadOfflineDict();
+  }, []);
 
   useEffect(() => {
     const hasPrebuilt =
@@ -542,10 +548,13 @@ export const PassageReader: React.FC<Props> = ({
   const handleWordClick = async (word: string, sent: PassageSentence) => {
     setSelectedSentence(null);
     setCopiedExample(false);
+    setEnrichingWord(false);
 
+    const cleanWord = word.replace(/^[^a-zA-Z]+|[^a-zA-Z'-]+$/g, '').toLowerCase();
     const localMeta =
       lookupCefrWord(word) ||
-      getCachedWordMeta(word.replace(/^[^a-zA-Z]+|[^a-zA-Z-]+$/g, '').toLowerCase());
+      getCachedWordMeta(cleanWord) ||
+      lookupOfflineDictWord(word);
     if (localMeta) {
       setActiveWord({
         surfaceWord: word,
@@ -569,6 +578,35 @@ export const PassageReader: React.FC<Props> = ({
       loading: false,
       sentence: sent,
     });
+  };
+
+  const handleEnrichActiveWord = async () => {
+    if (!activeWord || enrichingWord) return;
+    setEnrichingWord(true);
+    try {
+      const detail = await lookupWordDetail(
+        activeWord.meta?.lemma || activeWord.surfaceWord,
+        activeWord.sentence.text,
+        config
+      );
+      setActiveWord((prev) =>
+        prev
+          ? {
+              ...prev,
+              meta: {
+                ...prev.meta,
+                ...detail,
+                collocations:
+                  detail.collocations && detail.collocations.length > 0
+                    ? detail.collocations
+                    : prev.meta?.collocations,
+              },
+            }
+          : null
+      );
+    } finally {
+      setEnrichingWord(false);
+    }
   };
 
   const handleSelectSentence = async (sent: PassageSentence) => {
@@ -1690,13 +1728,15 @@ export const PassageReader: React.FC<Props> = ({
                         <span className="text-[#8B716D]">{activeWord.meta.phonetic}</span>
                       )}
                       <span className="text-[#436654]">
-                        {activeWord.meta.pos} · {formatExamLevel(activeWord.meta.cefr)}
+                        {activeWord.meta.pos} ·{' '}
+                        {activeWord.meta.examTag || formatExamLevel(activeWord.meta.cefr)}
                       </span>
-                      {getExamTagForCefr(activeWord.meta.cefr, activeWord.meta.lemma) && (
-                        <span className="text-[#872016]">
-                          · {getExamTagForCefr(activeWord.meta.cefr, activeWord.meta.lemma)}
-                        </span>
-                      )}
+                      {!activeWord.meta.examTag &&
+                        getExamTagForCefr(activeWord.meta.cefr, activeWord.meta.lemma) && (
+                          <span className="text-[#872016]">
+                            · {getExamTagForCefr(activeWord.meta.cefr, activeWord.meta.lemma)}
+                          </span>
+                        )}
                     </div>
                   )}
                 </div>
@@ -1766,42 +1806,63 @@ export const PassageReader: React.FC<Props> = ({
                     </div>
                   )}
 
-                  <div>
-                    <div className="mb-1.5 text-xs text-[#8B716D]">例句</div>
-                    <div className="border-l-2 border-[#436654] pl-3.5">
-                      <p className="font-english text-[14.5px] leading-relaxed text-[#1A1C1A]">
-                        {highlightTargetInExample(
-                          activeWord.meta.exampleEn,
-                          activeWord.meta.lemma
-                        )}
-                      </p>
-                      {activeWord.meta.exampleZh && (
-                        <p className="mt-1 text-xs leading-relaxed text-[#58413E]">
-                          {activeWord.meta.exampleZh}
-                        </p>
-                      )}
-                      <div className="mt-2 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await navigator.clipboard.writeText(
-                              `${activeWord.meta!.exampleEn}\n${activeWord.meta!.exampleZh}`
-                            );
-                            setCopiedExample(true);
-                            setTimeout(() => setCopiedExample(false), 1500);
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] text-[#8B716D] hover:text-[#1A1C1A]"
-                        >
-                          {copiedExample ? (
-                            <Check className="h-3 w-3 text-[#436654]" />
-                          ) : (
-                            <Copy className="h-3 w-3" />
+                  {activeWord.meta.exampleEn ? (
+                    <div>
+                      <div className="mb-1.5 text-xs text-[#8B716D]">例句</div>
+                      <div className="border-l-2 border-[#436654] pl-3.5">
+                        <p className="font-english text-[14.5px] leading-relaxed text-[#1A1C1A]">
+                          {highlightTargetInExample(
+                            activeWord.meta.exampleEn,
+                            activeWord.meta.lemma
                           )}
-                          {copiedExample ? '已复制' : '复制例句'}
-                        </button>
+                        </p>
+                        {activeWord.meta.exampleZh && (
+                          <p className="mt-1 text-xs leading-relaxed text-[#58413E]">
+                            {activeWord.meta.exampleZh}
+                          </p>
+                        )}
+                        <div className="mt-2 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await navigator.clipboard.writeText(
+                                `${activeWord.meta!.exampleEn}\n${activeWord.meta!.exampleZh}`
+                              );
+                              setCopiedExample(true);
+                              setTimeout(() => setCopiedExample(false), 1500);
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] text-[#8B716D] hover:text-[#1A1C1A]"
+                          >
+                            {copiedExample ? (
+                              <Check className="h-3 w-3 text-[#436654]" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            {copiedExample ? '已复制' : '复制例句'}
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={enrichingWord}
+                      onClick={handleEnrichActiveWord}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#E3E2E0] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#58413E] transition hover:border-[#872016]/40 hover:text-[#872016] disabled:opacity-60"
+                    >
+                      {enrichingWord ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#872016]" />
+                          正在生成同义替换与例句...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="h-3.5 w-3.5 text-[#872016]" />
+                          AI 补充同义替换与通用例句
+                        </>
+                      )}
+                    </button>
+                  )}
 
                   <div className="flex flex-col gap-2 border-t border-[#E3E2E0] pt-3.5">
                     <button
