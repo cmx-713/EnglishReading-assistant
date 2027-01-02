@@ -14,6 +14,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
+  Settings,
   ShieldCheck,
   SlidersHorizontal,
   SplitSquareHorizontal,
@@ -615,6 +616,107 @@ export function App() {
     }
   };
 
+  const isHandlingPopStateRef = useRef(false);
+  const lastPushedRouteRef = useRef<string>('');
+
+  // Parse URL hash on initial load & keep browser Back/Forward buttons working smoothly inside SPA
+  useEffect(() => {
+    const parseHashToState = (hash: string): { mode: AppMode; openArticleId?: string } => {
+      const clean = hash.replace(/^#\/?/, '');
+      if (clean.startsWith('reading/')) {
+        return { mode: 'discovery', openArticleId: decodeURIComponent(clean.slice(8)) };
+      }
+      if (clean === 'custom') return { mode: 'passage' };
+      if (clean === 'sentence') return { mode: 'sentence' };
+      if (clean === 'vocab') return { mode: 'vocab' };
+      if (clean === 'records') return { mode: 'records' };
+      if (clean === 'teacher') return { mode: 'teacher' };
+      return { mode: 'discovery' };
+    };
+
+    const initial = parseHashToState(window.location.hash);
+    if (initial.mode !== 'discovery' || initial.openArticleId) {
+      isHandlingPopStateRef.current = true;
+      setAppMode(initial.mode);
+      setCatalogReadingOpen(Boolean(initial.openArticleId));
+    }
+    const initRoute = window.location.hash || '#/reading';
+    lastPushedRouteRef.current = initRoute;
+    window.history.replaceState(
+      {
+        appMode: initial.mode,
+        catalogReadingOpen: Boolean(initial.openArticleId),
+        articleKey: initial.openArticleId || '',
+      },
+      '',
+      initRoute
+    );
+
+    const onPopState = (e: PopStateEvent) => {
+      isHandlingPopStateRef.current = true;
+      const st = e.state as
+        | { appMode?: AppMode; catalogReadingOpen?: boolean; articleKey?: string }
+        | null;
+      const parsed = parseHashToState(window.location.hash);
+      const nextMode = st?.appMode || parsed.mode;
+      const nextOpen = st ? Boolean(st.catalogReadingOpen) : Boolean(parsed.openArticleId);
+      const targetKey = st?.articleKey || parsed.openArticleId || '';
+
+      if (nextOpen && targetKey) {
+        const hit = mergedCatalogRef.current.find(
+          (a) => a.id === targetKey || a.title === targetKey
+        );
+        if (hit) {
+          hasUserPickedPassageRef.current = true;
+          setPassage(hit.passage);
+        }
+      }
+      setAppMode(nextMode);
+      setCatalogReadingOpen(nextOpen);
+      setTutorContext(null);
+      lastPushedRouteRef.current = window.location.hash || '#/reading';
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Push history entry whenever user navigates between sections or opens/closes an article
+  useEffect(() => {
+    const articleKey = passage.id || passage.title;
+    let nextHash = '#/reading';
+    if (appMode === 'discovery') {
+      nextHash = catalogReadingOpen
+        ? `#/reading/${encodeURIComponent(articleKey)}`
+        : '#/reading';
+    } else if (appMode === 'passage') {
+      nextHash = '#/custom';
+    } else if (appMode === 'sentence') {
+      nextHash = '#/sentence';
+    } else if (appMode === 'vocab') {
+      nextHash = '#/vocab';
+    } else if (appMode === 'records') {
+      nextHash = '#/records';
+    } else if (appMode === 'teacher') {
+      nextHash = '#/teacher';
+    }
+
+    if (isHandlingPopStateRef.current) {
+      isHandlingPopStateRef.current = false;
+      lastPushedRouteRef.current = nextHash;
+      return;
+    }
+
+    if (lastPushedRouteRef.current && lastPushedRouteRef.current !== nextHash) {
+      lastPushedRouteRef.current = nextHash;
+      window.history.pushState(
+        { appMode, catalogReadingOpen, articleKey },
+        '',
+        nextHash
+      );
+    }
+  }, [appMode, catalogReadingOpen, passage.id, passage.title]);
+
   const handleSelectNavMode = (nextMode: AppMode) => {
     if (nextMode === 'discovery') {
       setCatalogReadingOpen(false);
@@ -629,6 +731,8 @@ export function App() {
   const mergedCatalogArticles = [...cloudArticles, ...visibleBuiltInArticles].sort(
     (a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned))
   );
+  const mergedCatalogRef = useRef(mergedCatalogArticles);
+  mergedCatalogRef.current = mergedCatalogArticles;
 
   // Keep default catalog passage in sync with live catalog (never stay stuck on a hidden/deleted built-in article)
   useEffect(() => {
@@ -677,26 +781,31 @@ export function App() {
           sidebarCollapsed ? 'w-[64px]' : 'w-[200px]'
         }`}
       >
-        {/* Brand Row */}
+        {/* Brand Row (Click Logo to Return Home) */}
         <div
           className={`flex items-center px-4 py-5 ${
             sidebarCollapsed ? 'justify-center' : 'justify-between'
           }`}
         >
           {!sidebarCollapsed && (
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#872016] text-white">
+            <button
+              type="button"
+              onClick={() => handleSelectNavMode('discovery')}
+              title="返回智读首页"
+              className="group flex cursor-pointer items-center gap-2 text-left transition opacity-95 hover:opacity-100"
+            >
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#872016] text-white transition group-hover:bg-[#6E1810]">
                 <BookOpen className="h-3.5 w-3.5" />
               </div>
               <div className="flex flex-col leading-tight">
-                <span className="text-[15px] font-semibold tracking-tight text-[#1A1C1A]">
+                <span className="text-[15px] font-semibold tracking-tight text-[#1A1C1A] group-hover:text-[#872016]">
                   智读
                 </span>
                 <span className="font-english text-[10px] font-medium tracking-wide text-[#8B716D]">
                   Reading Copilot
                 </span>
               </div>
-            </div>
+            </button>
           )}
           <button
             type="button"
@@ -798,24 +907,16 @@ export function App() {
             className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#58413E] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A] ${
               sidebarCollapsed ? 'justify-center px-0' : ''
             }`}
-            title="模型与解析配置"
+            title="API 与模型设置"
           >
-            <SlidersHorizontal
+            <Settings
               className={`h-3.5 w-3.5 shrink-0 ${
                 config.apiKey.trim() || serverProxy.configured
                   ? 'text-[#436654]'
                   : 'text-[#8B716D]'
               }`}
             />
-            {!sidebarCollapsed && (
-              <span className="truncate">
-                {config.apiKey.trim()
-                  ? `${config.model} · 自配`
-                  : serverProxy.configured
-                    ? '内置 AI · 已就绪'
-                    : '离线演示 · 模型'}
-              </span>
-            )}
+            {!sidebarCollapsed && <span className="truncate">设置</span>}
           </button>
         </div>
       </aside>
@@ -824,7 +925,12 @@ export function App() {
       <div className="flex min-w-0 flex-1 flex-col pb-16">
         {/* Mobile Header */}
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#E3E2E0] bg-[#FAF9F6]/95 px-4 py-3 backdrop-blur-md md:hidden">
-          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleSelectNavMode('discovery')}
+            title="返回智读首页"
+            className="flex cursor-pointer items-center gap-2 text-left"
+          >
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#872016] text-white">
               <BookOpen className="h-3.5 w-3.5" />
             </div>
@@ -834,7 +940,7 @@ export function App() {
                 Reading Copilot
               </span>
             </div>
-          </div>
+          </button>
           <div className="flex items-center gap-1">
             {navItems.map((item) => (
               <button
