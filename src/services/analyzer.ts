@@ -679,13 +679,14 @@ export async function evaluateImitation(
 }
 
 /**
- * 读后微思辨轻点评（回应文章开头“带着问题读”）
+ * 读后微思辨轻点评（核验原文理解准确性 + 回应“带着问题读” + 语言润色）
  */
 export async function evaluateReflection(
   studentResponse: string,
   passageTitle: string,
   promptZh: string,
   keyExpressions: string[],
+  passageContext: string,
   config: ModelConfig
 ): Promise<ReflectionFeedback> {
   const cleanResponse = studentResponse.trim();
@@ -697,31 +698,39 @@ export async function evaluateReflection(
   );
 
   if (!hasAvailableAI(config)) {
-    const polished = cleanResponse.endsWith('.') || cleanResponse.endsWith('!') || cleanResponse.endsWith('?')
-      ? cleanResponse
-      : `${cleanResponse}.`;
+    const polished =
+      cleanResponse.endsWith('.') || cleanResponse.endsWith('!') || cleanResponse.endsWith('?')
+        ? cleanResponse
+        : `${cleanResponse}.`;
     return {
-      clarityPraise: '观点清晰、紧扣文章话题，能用简洁英文主动表达自己的判断，非常棒！',
+      clarityPraise:
+        '离线模式提示：已记录你的观点；连接在线大模型后，助教将对照原文事实为你核验理解准确性并给出针对性纠偏与润色。',
       polishedVersion: polished,
       expressionTip:
         usedLocal.length > 0
-          ? `你自然迁移了本篇高分表达「${usedLocal.join(' / ')}」，下次可再补一句具体例子让论证更有说服力。`
+          ? `你自然迁移了本篇高分表达「${usedLocal.join(' / ')}」，下次可再补一句原文依据让论证更扎实。`
           : cleanExprs[0]
             ? `可尝试在观点中融入本篇高分表达「${cleanExprs[0]}」，让表达更贴近外刊语境。`
-            : '可以加上 because / while / for example 等衔接词，让两句话逻辑更紧密。',
+            : '可以加上 because / while / for example 等衔接词，让观点与原文事实衔接更紧密。',
       usedExpressions: usedLocal,
     };
   }
 
-  const sysPrompt = `你是温和、务实的大学英语阅读伴学助教。学生刚读完英文外刊《${passageTitle}》，针对导读问题「${promptZh}」写下了 1–2 句简短英文观点。
-本篇可供迁移的高分表达：${cleanExprs.join(', ') || '无'}。
-请给出低压力、鼓励式的简短点评，严格输出紧凑 JSON：
-{
-  "clarityPraise": "一句话肯定学生的观点亮点或思考角度（30字以内，亲切自然）",
-  "polishedVersion": "保留学生原意、仅做温和地道润色的 1–2 句 B1-B2 友好英文（不要写成晦涩长难句）",
-  "expressionTip": "1 条具体可落地的语言或表达迁移建议（40字以内）",
-  "usedExpressions": ["学生回答中成功用到的本篇高分表达英文短语，若无则空数组"]
-}`;
+  const sysPrompt = `你是严谨又温和的大学英语阅读与思辨伴学助教。学生刚读完英文外刊《${passageTitle}》，针对导读问题「${promptZh}」写下了 1–2 句简短英文回答。
+
+【原文主旨与核心内容摘录】：
+${passageContext.slice(0, 1400)}
+
+【本篇可供迁移的高分表达】：${cleanExprs.join(', ') || '无'}
+
+请严格按以下要求评估，输出紧凑 JSON（不要盲目夸奖！必须先核对学生是否读懂了原文）：
+1. "clarityPraise"（原文理解与观点核验，60字以内）：
+   - 先对照【原文主旨与核心内容】核验学生的回答是否理解准确、是否切题：
+   - 若理解准确：明确点出学生抓住了原文哪一核心事实/逻辑，并肯定其思考角度；
+   - 若存在误读、偏题或事实理解偏差：必须温和且明确地指出偏差，并用一句话说明原文实际表达的核心意思，切勿盲目附和。
+2. "polishedVersion"：若学生理解准确，保留原意做 B1-B2 友好地道润色（1–2 句）；若理解明显偏离原文，给出紧扣原文主旨且保留其表达框架的示范修正句。
+3. "expressionTip"：1 条具体可落地的语言纠偏或本篇高分表达迁移建议（45字以内）。
+4. "usedExpressions"：["学生回答中成功用到的本篇高分表达英文短语，若无则空数组"]`;
 
   const raw = await callAiTask(
     config,
@@ -731,19 +740,20 @@ export async function evaluateReflection(
       question: promptZh,
       studentSentence: cleanResponse,
       pattern: cleanExprs.join(' | '),
+      contextSentence: passageContext.slice(0, 1400),
     },
     [
       { role: 'system', content: sysPrompt },
-      { role: 'user', content: `我的读后观点：${cleanResponse}` },
+      { role: 'user', content: `我的读后回答：${cleanResponse}` },
     ],
-    { jsonMode: true, temperature: 0.35 }
+    { jsonMode: true, temperature: 0.3 }
   );
 
   const parsed = JSON.parse(extractJson(raw)) as Partial<ReflectionFeedback>;
   return {
-    clarityPraise: parsed.clarityPraise || '观点明确，紧扣文章导读问题！',
+    clarityPraise: parsed.clarityPraise || '已对照原文核验你的观点，切入角度清晰。',
     polishedVersion: parsed.polishedVersion || cleanResponse,
-    expressionTip: parsed.expressionTip || '表达自然流畅，继续保持用英文简短记录阅读感悟的习惯。',
+    expressionTip: parsed.expressionTip || '表达自然流畅，继续保持结合原文论据支撑观点的习惯。',
     usedExpressions: Array.isArray(parsed.usedExpressions) ? parsed.usedExpressions : usedLocal,
   };
 }

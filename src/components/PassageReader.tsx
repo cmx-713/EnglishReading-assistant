@@ -185,7 +185,28 @@ export const PassageReader: React.FC<Props> = ({
   const [highlightExamWords, setHighlightExamWords] = useState<boolean>(true);
   const [offlineDictReady, setOfflineDictReady] = useState(false);
   const [hoveredSentenceId, setHoveredSentenceId] = useState<string | null>(null);
-  const [paraHoveredSentence, setParaHoveredSentence] = useState<Record<number, PassageSentence>>({});
+  const [floatingSentBar, setFloatingSentBar] = useState<{
+    sent: PassageSentence;
+    top: number;
+    left: number;
+  } | null>(null);
+  const articleRef = useRef<HTMLElement | null>(null);
+  const hideFloatingTimerRef = useRef<number | null>(null);
+
+  const clearHideFloatingTimer = () => {
+    if (hideFloatingTimerRef.current !== null) {
+      window.clearTimeout(hideFloatingTimerRef.current);
+      hideFloatingTimerRef.current = null;
+    }
+  };
+
+  const scheduleHideFloatingBar = () => {
+    clearHideFloatingTimer();
+    hideFloatingTimerRef.current = window.setTimeout(() => {
+      setHoveredSentenceId(null);
+      setFloatingSentBar(null);
+    }, 220);
+  };
 
   // Resizable right-hand inspector rail (280px ~ 560px, persisted)
   const [rightRailWidth, setRightRailWidth] = useState<number>(() => {
@@ -627,11 +648,23 @@ export const PassageReader: React.FC<Props> = ({
     setReflectionLoading(true);
     setReflectionError(null);
     try {
+      const excerpt = activeParagraphs
+        .slice(0, 4)
+        .map((p) => p.sentences.map((s) => s.text).join(' '))
+        .join('\n');
+      const passageContext = [
+        passage.summaryZh ? `主旨概要：${passage.summaryZh}` : '',
+        `正文核心段落：\n${excerpt}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
       const fb = await evaluateReflection(
         clean,
         passage.title,
         reflectionPromptZh,
         passage.keyExpressions || [],
+        passageContext,
         config
       );
       setReflectionFeedback(fb);
@@ -968,9 +1001,10 @@ export const PassageReader: React.FC<Props> = ({
       const tbMatch = textbookReady ? lookupTextbookWord(part) : null;
       const isCet6Plus =
         highlightExamWords &&
+        part.length >= 4 &&
         ((meta && CEFR_ORDER[meta.cefr] >= CEFR_ORDER.C1) ||
           (offlineMeta &&
-            (offlineMeta.examTag === '六级核心' || offlineMeta.examTag === '考研拔高')));
+            (offlineMeta.examTag === '六级核心' || offlineMeta.examTag === '考研高阶')));
       const isReencounter = isReviewReencounter(part, meta?.lemma);
       const isCurrentlySelectedWord =
         activeWord?.sentence.id === sent.id &&
@@ -1201,8 +1235,62 @@ export const PassageReader: React.FC<Props> = ({
         }`}
       >
         {/* Left: Independent Scrollable Editorial Paper Sheet */}
-        <div className="min-w-0 flex-1 space-y-5 lg:h-full lg:overflow-y-auto lg:pr-2">
-          <article className="rounded-xl border border-[#E3E2E0] bg-white px-7 py-8 sm:px-9">
+        <div
+          onScroll={() => {
+            if (floatingSentBar) {
+              clearHideFloatingTimer();
+              setHoveredSentenceId(null);
+              setFloatingSentBar(null);
+            }
+          }}
+          className="min-w-0 flex-1 space-y-5 lg:h-full lg:overflow-y-auto lg:pr-2"
+        >
+          <article
+            ref={articleRef}
+            className="relative rounded-xl border border-[#E3E2E0] bg-white px-7 py-8 sm:px-9"
+          >
+            {/* Zero-Jitter Out-of-Flow Sentence Floating Pill (Anchored directly above hovered sentence) */}
+            {floatingSentBar && (
+              <div
+                style={{
+                  top: `${floatingSentBar.top}px`,
+                  left: `${floatingSentBar.left}px`,
+                }}
+                onMouseEnter={() => {
+                  clearHideFloatingTimer();
+                  setHoveredSentenceId(floatingSentBar.sent.id);
+                }}
+                onMouseLeave={scheduleHideFloatingBar}
+                className="absolute z-20 inline-flex items-center gap-1.5 rounded-full border border-[#E3E2E0] bg-white/95 px-2.5 py-1 font-sans text-[11.5px] shadow-[0_4px_14px_rgba(26,28,26,0.10)] backdrop-blur-[2px]"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleSelectSentence(floatingSentBar.sent);
+                    setFloatingSentBar(null);
+                  }}
+                  className="font-medium text-[#872016] transition hover:underline"
+                >
+                  拆解此句
+                </button>
+                <span className="text-[#E3E2E0]">·</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenTutor(buildSentenceTutorContext(floatingSentBar.sent));
+                    setFloatingSentBar(null);
+                  }}
+                  className="font-medium text-[#436654] transition hover:text-[#0F766E] hover:underline"
+                >
+                  问助教
+                </button>
+                {topComplexIdSet.has(floatingSentBar.sent.id) && (
+                  <span className="rounded-full bg-[#FCDBD6]/65 px-1.5 py-0.5 text-[10px] font-medium text-[#872016]">
+                    长难句
+                  </span>
+                )}
+              </div>
+            )}
             <header className="mb-6 border-b border-[#E3E2E0]/80 pb-5">
               {/* Minimal Breadcrumb, Theme Tag, Source Section & Original Link */}
               {(onBackToDiscovery || passage.themeDomain || passage.sourceLabel || passage.sourceUrl) && (
@@ -1477,26 +1565,9 @@ export const PassageReader: React.FC<Props> = ({
                 const isTranslating = translatingIdx === para.index;
                 const paraSpeakKey = `para-${difficultyVariant}-${para.index}`;
                 const isParaSpeaking = speakingTarget === paraSpeakKey;
-                const selectedInPara =
-                  selectedSentence && para.sentences.some((s) => s.id === selectedSentence.id)
-                    ? selectedSentence
-                    : null;
-                const targetParaSent = paraHoveredSentence[para.index] || selectedInPara;
 
                 return (
-                  <div
-                    key={para.index}
-                    className="group"
-                    onMouseLeave={() => {
-                      setHoveredSentenceId(null);
-                      setParaHoveredSentence((prev) => {
-                        if (!prev[para.index]) return prev;
-                        const next = { ...prev };
-                        delete next[para.index];
-                        return next;
-                      });
-                    }}
-                  >
+                  <div key={para.index} className="group">
                     <p
                       className={`font-article-serif text-[#181B20] ${
                         fontSize === 'lg'
@@ -1515,19 +1586,35 @@ export const PassageReader: React.FC<Props> = ({
                         } else if (isSelected) {
                           sentBg = 'bg-[#F4F3F1]';
                         } else if (isHovered) {
-                          sentBg = 'bg-[#F4F3F1]/75';
+                          sentBg = 'bg-[#F4F3F1]/80';
                         }
 
                         return (
                           <span
                             key={sent.id}
                             id={`passage-sent-${sent.id}`}
-                            onMouseEnter={() => {
+                            onMouseEnter={(e) => {
+                              clearHideFloatingTimer();
                               setHoveredSentenceId(sent.id);
-                              setParaHoveredSentence((prev) =>
-                                prev[para.index]?.id === sent.id ? prev : { ...prev, [para.index]: sent }
-                              );
+                              const artEl = articleRef.current;
+                              const firstRect =
+                                e.currentTarget.getClientRects()[0] ||
+                                e.currentTarget.getBoundingClientRect();
+                              if (artEl && firstRect) {
+                                const artRect = artEl.getBoundingClientRect();
+                                const rawTop = firstRect.top - artRect.top - 30;
+                                const rawLeft = firstRect.left - artRect.left;
+                                setFloatingSentBar({
+                                  sent,
+                                  top: Math.max(8, rawTop),
+                                  left: Math.min(
+                                    Math.max(16, artRect.width - 185),
+                                    Math.max(16, rawLeft)
+                                  ),
+                                });
+                              }
                             }}
+                            onMouseLeave={scheduleHideFloatingBar}
                             className={`mr-1.5 inline rounded-[4px] px-0.5 py-0.5 transition-colors ${sentBg}`}
                           >
                             {renderSentenceTokens(sent)}
@@ -1536,71 +1623,38 @@ export const PassageReader: React.FC<Props> = ({
                       })}
                     </p>
 
-                    {/* Fixed-height zero-jitter paragraph & active-sentence micro action bar */}
-                    <div className="mt-1.5 flex min-h-[22px] items-center justify-between gap-2 font-sans text-[11.5px]">
-                      <div className="flex items-center gap-2">
-                        {targetParaSent ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleSelectSentence(targetParaSent)}
-                              className="font-medium text-[#872016] transition hover:underline"
-                            >
-                              拆解当前句
-                            </button>
-                            <span className="text-[#E3E2E0]">·</span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenTutor(buildSentenceTutorContext(targetParaSent))
-                              }
-                              className="font-medium text-[#436654] transition hover:text-[#0F766E] hover:underline"
-                            >
-                              问助教
-                            </button>
-                            {topComplexIdSet.has(targetParaSent.id) && (
-                              <span className="rounded bg-[#FCDBD6]/55 px-1.5 py-0.5 text-[10px] font-medium text-[#872016]">
-                                典型长难句
-                              </span>
-                            )}
-                          </>
-                        ) : (
-                          <span className="text-[11px] text-transparent select-none">.</span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-1.5 text-[#8B716D] opacity-65 transition group-hover:opacity-100">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            speak(
-                              para.sentences.map((item) => item.text).join(' '),
-                              speechRate,
-                              paraSpeakKey
-                            )
-                          }
-                          className={`transition ${
-                            isParaSpeaking
-                              ? 'font-semibold text-[#872016]'
-                              : 'hover:text-[#1A1C1A]'
-                          }`}
-                          title="朗读本段"
-                        >
-                          {isParaSpeaking ? '停' : '听'}
-                        </button>
-                        <span className="text-[#E3E2E0]">·</span>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleParagraphTranslation(para)}
-                          className={`transition ${
-                            isTransOpen
-                              ? 'font-semibold text-[#1A1C1A]'
-                              : 'hover:text-[#1A1C1A]'
-                          }`}
-                        >
-                          {isTransOpen ? '收起译文' : '译'}
-                        </button>
-                      </div>
+                    {/* Clean fixed-height paragraph audio & translation bar */}
+                    <div className="mt-1 flex min-h-[20px] items-center justify-end gap-1.5 font-sans text-[11.5px] text-[#8B716D] opacity-65 transition group-hover:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          speak(
+                            para.sentences.map((item) => item.text).join(' '),
+                            speechRate,
+                            paraSpeakKey
+                          )
+                        }
+                        className={`transition ${
+                          isParaSpeaking
+                            ? 'font-semibold text-[#872016]'
+                            : 'hover:text-[#1A1C1A]'
+                        }`}
+                        title="朗读本段"
+                      >
+                        {isParaSpeaking ? '停' : '听'}
+                      </button>
+                      <span className="text-[#E3E2E0]">·</span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleParagraphTranslation(para)}
+                        className={`transition ${
+                          isTransOpen
+                            ? 'font-semibold text-[#1A1C1A]'
+                            : 'hover:text-[#1A1C1A]'
+                        }`}
+                      >
+                        {isTransOpen ? '收起译文' : '译'}
+                      </button>
                     </div>
 
                     {isTransOpen && (
@@ -1895,7 +1949,7 @@ export const PassageReader: React.FC<Props> = ({
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 font-semibold text-[#436654]">
                           <CheckCircle2 className="h-4 w-4" />
-                          观点亮点
+                          原文理解与观点核验
                         </span>
                         {reflectionFeedback.usedExpressions.length > 0 && (
                           <span className="rounded-full bg-[#E6F4F1] px-2.5 py-0.5 text-[11px] font-medium text-[#0F766E]">

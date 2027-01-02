@@ -347,18 +347,24 @@ function buildMessagesForAction(body: AiRequestBody):
       const promptZh = safeStr(body.question, 400);
       const studentSentence = safeStr(body.studentSentence, 1000);
       const keyExpressions = safeStr(body.pattern, 400);
+      const passageContext = safeStr(body.contextSentence, 1500);
       if (!studentSentence) return { error: '缺少学生读后微思辨内容' };
       return {
         messages: [
           {
             role: 'system',
-            content: buildReflectionPrompt(title || '外刊阅读', promptZh || '读后思考', keyExpressions),
+            content: buildReflectionPrompt(
+              title || '外刊阅读',
+              promptZh || '读后思考',
+              keyExpressions,
+              passageContext
+            ),
           },
-          { role: 'user', content: `我的读后观点：${studentSentence}` },
+          { role: 'user', content: `我的读后回答：${studentSentence}` },
         ],
         jsonMode: true,
         useVision: false,
-        temperature: 0.35,
+        temperature: 0.3,
       };
     }
 

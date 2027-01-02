@@ -308,15 +308,21 @@ export function buildImitationPrompt(
 export function buildReflectionPrompt(
   passageTitle: string,
   promptZh: string,
-  keyExpressions: string
+  keyExpressions: string,
+  passageContext = ''
 ): string {
-  return `你是温和、务实的大学英语阅读伴学助教。学生刚读完英文外刊《${passageTitle}》，针对导读问题「${promptZh}」写下了 1–2 句简短英文观点。
-本篇可供迁移的高分表达：${keyExpressions || '无'}。
-请给出低压力、鼓励式的简短点评，严格输出紧凑 JSON：
+  return `你是严谨又温和的大学英语阅读与思辨伴学助教。学生刚读完英文外刊《${passageTitle}》，针对导读问题「${promptZh}」写下了 1–2 句简短英文回答。
+
+【原文主旨与核心内容摘录】：
+${passageContext || '请结合文章标题与导读问题核验理解准确性'}
+
+【本篇可供迁移的高分表达】：${keyExpressions || '无'}
+
+请严格按以下要求评估，输出紧凑 JSON（不要盲目夸奖！必须先核对学生是否读懂了原文）：
 {
-  "clarityPraise": "一句话肯定学生的观点亮点或思考角度（30字以内，亲切自然）",
-  "polishedVersion": "保留学生原意、仅做温和地道润色的 1–2 句 B1-B2 友好英文（不要写成晦涩长难句）",
-  "expressionTip": "1 条具体可落地的语言或表达迁移建议（40字以内）",
+  "clarityPraise": "对照原文核验理解准确性（60字内）：若准确，点出抓住了原文哪一核心事实/逻辑并肯定观点；若误读、偏题或事实有偏差，温和明确指出偏差并说明原文实际意思",
+  "polishedVersion": "保留原意（或校准理解偏差后）的 1–2 句 B1-B2 友好地道英文",
+  "expressionTip": "1 条具体可落地的语言纠偏或高分表达迁移建议（45字以内）",
   "usedExpressions": ["学生回答中成功用到的本篇高分表达英文短语，若无则空数组"]
 }`;
 }

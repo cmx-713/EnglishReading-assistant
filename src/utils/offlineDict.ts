@@ -2,9 +2,9 @@ import { CefrLevel } from '../types';
 import { CefrWordMeta } from './cefr';
 
 // Compact tuple format in public/dict-cet.json:
-// [levelCode ('4' | '6' | 'k'), pos, meaning, collocations?]
+// [levelCode ('b' | '4' | '6' | 'k'), pos, meaning, collocations?]
 type CompactDictTuple = [
-  '4' | '6' | 'k',
+  'b' | '4' | '6' | 'k',
   string,
   string,
   Array<[string, string]>?,
@@ -41,9 +41,15 @@ export function preloadOfflineDict(): Promise<CompactDictMap | null> {
 
 function toWordMeta(lemma: string, tuple: CompactDictTuple): CefrWordMeta {
   const [code, pos, meaning, rawCols] = tuple;
-  const cefr: CefrLevel = code === '4' ? 'B2' : 'C1';
+  const cefr: CefrLevel = code === 'b' ? 'B1' : code === '4' ? 'B2' : 'C1';
   const examTag =
-    code === '4' ? '四级核心' : code === '6' ? '六级核心' : '考研拔高';
+    code === 'b'
+      ? '基础词汇'
+      : code === '4'
+        ? '四级核心'
+        : code === '6'
+          ? '六级核心'
+          : '考研高阶';
 
   return {
     lemma,
