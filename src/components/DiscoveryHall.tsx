@@ -334,7 +334,11 @@ export const DiscoveryHall: React.FC<Props> = ({
           {(() => {
             const hero = filteredArticles[0];
             const domain = domainMap.get(hero.themeDomain);
-            const cover = getArticleCoverVisual(hero.id, hero.themeDomain);
+            const cover = getArticleCoverVisual(
+              hero.id,
+              hero.themeDomain,
+              `${hero.title} ${hero.titleZh || ''}`
+            );
             const isPlaying = playingId === hero.id;
             return (
               <article
@@ -434,7 +438,11 @@ export const DiscoveryHall: React.FC<Props> = ({
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               {filteredArticles.slice(1).map((article) => {
                 const domain = domainMap.get(article.themeDomain);
-                const cover = getArticleCoverVisual(article.id, article.themeDomain);
+                const cover = getArticleCoverVisual(
+                  article.id,
+                  article.themeDomain,
+                  `${article.title} ${article.titleZh || ''}`
+                );
                 const isPlaying = playingId === article.id;
 
                 return (
