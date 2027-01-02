@@ -623,7 +623,7 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-            {fetchingNow ? '正在定向抓取四路外刊...' : '立即抓取四路外刊进审核池'}
+            {fetchingNow ? '正在定向抓取五路外刊...' : '立即抓取五路外刊进审核池'}
           </button>
         </div>
       </div>
@@ -688,7 +688,7 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
               <div className="py-8 text-center text-xs text-[#8B716D]">加载中...</div>
             ) : draftArticles.length === 0 ? (
               <div className="rounded-lg bg-[#FAF9F6] py-8 text-center text-xs text-[#8B716D]">
-                当前待审核池为空。点击右上角「立即抓取四路外刊进审核池」即可从 The Guardian（非政治标签）、China Daily、The Conversation 与 ScienceDaily 自动拉取最新语料。
+                当前待审核池为空。点击右上角「立即抓取五路外刊进审核池」即可从 The Guardian（深度非政治特稿）、Sixth Tone、China Daily、The Conversation 与 ScienceDaily 自动拉取最新语料。
               </div>
             ) : (
               <div className="divide-y divide-[#E3E2E0]">

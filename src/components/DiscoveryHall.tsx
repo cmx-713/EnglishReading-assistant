@@ -20,6 +20,7 @@ import {
   ThemeDomainId,
 } from '../types';
 import { DISCOVERY_ARTICLES, THEME_DOMAINS } from '../data/discoveryCatalog';
+import { getArticleCoverVisual } from '../utils/coverArt';
 import { recommendArticles } from '../utils/recommender';
 import { speakNaturalEnglish, stopAllSpeech } from '../utils/speech';
 
@@ -328,106 +329,203 @@ export const DiscoveryHall: React.FC<Props> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {filteredArticles.map((article) => {
-            const domain = domainMap.get(article.themeDomain);
-            const isPlaying = playingId === article.id;
-
+        <div className="space-y-5">
+          {/* Featured Hero Cover Card (Pinned / Top Article) */}
+          {(() => {
+            const hero = filteredArticles[0];
+            const domain = domainMap.get(hero.themeDomain);
+            const cover = getArticleCoverVisual(hero.id, hero.themeDomain);
+            const isPlaying = playingId === hero.id;
             return (
               <article
-                key={article.id}
-                onClick={() => onOpenArticle(article)}
-                className="group flex cursor-pointer flex-col justify-between rounded-xl border border-[#E3E2E0] bg-white p-5 transition hover:border-[#872016]/45 hover:shadow-[0_6px_20px_rgba(26,28,26,0.05)]"
+                key={hero.id}
+                onClick={() => onOpenArticle(hero)}
+                style={{ background: cover.fallbackGradient }}
+                className="group relative flex min-h-[270px] cursor-pointer flex-col justify-end overflow-hidden rounded-2xl border border-[#E3E2E0]/80 shadow-[0_8px_28px_rgba(26,28,26,0.08)] sm:min-h-[300px]"
               >
-                <div>
-                  {/* Top Metadata Badges */}
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {domain && (
-                        <span className="rounded-md bg-[#C2E9D3]/35 px-2 py-0.5 text-[11px] font-medium text-[#436654]">
-                          {domain.shortLabel}
-                        </span>
-                      )}
-                      <span className="rounded-md border border-[#E3E2E0] px-1.5 py-0.5 text-[10.5px] font-medium text-[#58413E]">
-                        {formatLevelLabel(article.cefrLevel)}
-                      </span>
-                    </div>
-                    {article.isPinned && (
-                      <span className="rounded-md bg-[#FCDBD6]/60 px-2 py-0.5 text-[10.5px] font-semibold text-[#872016]">
-                        置顶
+                <img
+                  src={cover.imageUrl}
+                  alt={hero.title}
+                  loading="eager"
+                  className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/15" />
+
+                {hero.isPinned && (
+                  <span className="absolute right-5 top-5 rounded-full bg-[#872016] px-3 py-1 text-[11px] font-semibold text-white shadow-sm">
+                    置顶
+                  </span>
+                )}
+
+                <div className="relative z-10 p-6 sm:p-7">
+                  <div className="mb-2.5 flex flex-wrap items-center gap-2">
+                    {domain && (
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-sm ${cover.tagBg}`}
+                      >
+                        {domain.shortLabel}
                       </span>
                     )}
+                    <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
+                      {formatLevelLabel(hero.cefrLevel)}
+                    </span>
                   </div>
 
-                  {/* Editorial Hook & Titles */}
-                  <h2 className="font-english text-[19px] font-semibold leading-snug text-[#1A1C1A] transition group-hover:text-[#872016]">
-                    {article.title}
+                  <h2 className="text-[22px] font-bold leading-snug text-white sm:text-[26px]">
+                    {hero.titleZh || hero.title}
                   </h2>
-                  <p className="mt-1 text-[13px] font-medium text-[#58413E]">
-                    {article.titleZh}
+                  <p className="font-english mt-1.5 line-clamp-1 text-[14.5px] font-medium text-white/85">
+                    {hero.title}
                   </p>
-                  <p className="mt-2.5 text-[13px] leading-relaxed text-[#58413E]/90">
-                    {article.hookZh}
-                  </p>
+                  {hero.hookZh && (
+                    <p className="mt-2 line-clamp-2 max-w-3xl text-[13px] leading-relaxed text-white/75">
+                      {hero.hookZh}
+                    </p>
+                  )}
 
-                  {/* Key Expressions Preview */}
-                  <div className="mt-3.5 flex flex-wrap gap-1.5">
-                    {article.keyExpressions.map((expr) => (
-                      <span
-                        key={expr}
-                        className="font-english rounded-md bg-[#FAF9F6] px-2 py-0.5 text-[11.5px] text-[#58413E] ring-1 ring-[#E3E2E0]/80"
-                      >
-                        {expr}
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="font-mono-num flex items-center gap-3 text-xs text-white/80">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5" />
+                        约 {hero.readingMinutes} 分钟
                       </span>
-                    ))}
-                  </div>
-                </div>
+                      <span className="inline-flex items-center gap-1">
+                        <BookOpen className="h-3.5 w-3.5" />
+                        {hero.wordCount} 词
+                      </span>
+                    </div>
 
-                {/* Footer Action Bar */}
-                <div className="mt-5 flex items-center justify-between border-t border-[#E3E2E0]/75 pt-3.5">
-                  <div className="font-mono-num flex items-center gap-3 text-[11.5px] text-[#8B716D]">
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5" />
-                      约 {article.readingMinutes} 分钟
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <BookOpen className="h-3.5 w-3.5" />
-                      {article.wordCount} 词
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={(e) => handlePreviewSpeak(e, article)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium transition ${
-                        isPlaying
-                          ? 'border-[#872016] bg-[#FCDBD6]/40 text-[#872016]'
-                          : 'border-[#E3E2E0] bg-[#FAF9F6] text-[#58413E] hover:bg-[#EFEEEB] hover:text-[#1A1C1A]'
-                      }`}
-                      title="试听开篇两句英文朗读"
-                    >
-                      {isPlaying ? (
-                        <>
-                          <Square className="h-3 w-3 fill-current" />
-                          停止
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="h-3.5 w-3.5" />
-                          导听
-                        </>
-                      )}
-                    </button>
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-[#872016] px-3 py-1.5 text-[11.5px] font-medium text-white transition group-hover:bg-[#6E1810]">
-                      立即精读
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => handlePreviewSpeak(e, hero)}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium backdrop-blur-md transition ${
+                          isPlaying
+                            ? 'bg-[#872016] text-white'
+                            : 'bg-white/20 text-white hover:bg-white/30'
+                        }`}
+                        title="试听开篇两句英文朗读"
+                      >
+                        {isPlaying ? (
+                          <>
+                            <Square className="h-3 w-3 fill-current" />
+                            停止
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="h-3.5 w-3.5" />
+                            导听
+                          </>
+                        )}
+                      </button>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#872016] px-4 py-1.5 text-xs font-medium text-white shadow-sm transition group-hover:bg-[#A0281C]">
+                        立即阅读
+                        <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                      </span>
+                    </div>
                   </div>
                 </div>
               </article>
             );
-          })}
+          })()}
+
+          {/* Secondary Atmospheric Magazine Cover Cards */}
+          {filteredArticles.length > 1 && (
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              {filteredArticles.slice(1).map((article) => {
+                const domain = domainMap.get(article.themeDomain);
+                const cover = getArticleCoverVisual(article.id, article.themeDomain);
+                const isPlaying = playingId === article.id;
+
+                return (
+                  <article
+                    key={article.id}
+                    onClick={() => onOpenArticle(article)}
+                    style={{ background: cover.fallbackGradient }}
+                    className="group relative flex min-h-[235px] cursor-pointer flex-col justify-end overflow-hidden rounded-2xl border border-[#E3E2E0]/80 shadow-[0_4px_16px_rgba(26,28,26,0.06)] transition hover:shadow-[0_10px_28px_rgba(26,28,26,0.12)]"
+                  >
+                    <img
+                      src={cover.imageUrl}
+                      alt={article.title}
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/48 to-black/15" />
+
+                    {article.isPinned && (
+                      <span className="absolute right-4 top-4 rounded-full bg-[#872016] px-2.5 py-0.5 text-[10.5px] font-semibold text-white">
+                        置顶
+                      </span>
+                    )}
+
+                    <div className="relative z-10 p-5">
+                      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                        {domain && (
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-medium backdrop-blur-sm ${cover.tagBg}`}
+                          >
+                            {domain.shortLabel}
+                          </span>
+                        )}
+                        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-sm">
+                          {formatLevelLabel(article.cefrLevel)}
+                        </span>
+                      </div>
+
+                      <h3 className="line-clamp-2 text-[17.5px] font-bold leading-snug text-white">
+                        {article.titleZh || article.title}
+                      </h3>
+                      <p className="font-english mt-1 line-clamp-1 text-[13px] text-white/80">
+                        {article.title}
+                      </p>
+
+                      <div className="mt-4 flex items-center justify-between gap-2 pt-1">
+                        <div className="font-mono-num flex items-center gap-3 text-[11.5px] text-white/75">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="h-3.5 w-3.5" />
+                            约 {article.readingMinutes} 分钟
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <BookOpen className="h-3.5 w-3.5" />
+                            {article.wordCount} 词
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => handlePreviewSpeak(e, article)}
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium backdrop-blur-md transition ${
+                              isPlaying
+                                ? 'bg-[#872016] text-white'
+                                : 'bg-white/20 text-white hover:bg-white/30'
+                            }`}
+                            title="试听开篇两句英文朗读"
+                          >
+                            {isPlaying ? (
+                              <>
+                                <Square className="h-2.5 w-2.5 fill-current" />
+                                停止
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="h-3 w-3" />
+                                导听
+                              </>
+                            )}
+                          </button>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-3 py-1 text-[11px] font-semibold text-[#1A1C1A] transition group-hover:bg-[#872016] group-hover:text-white">
+                            阅读
+                            <ArrowRight className="h-3 w-3" />
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -108,8 +108,11 @@ function buildParagraphsJson(rawText: string, idPrefix: string) {
   });
 }
 
+const GUARDIAN_SKIP_TITLE_REGEX =
+  /(\|\s*letters?\b|\bquiz\b|\bcrossword\b|\blive\b|\bcorrections and clarifications\b|\bbriefing\b|\bthe filter\b|\bbest\s+\d+\b|\btested\b|\bsubscription\b|\bpromo code\b)/i;
+
 /**
- * 源 1：The Guardian Open Platform API（严格锁定非政治垂直标签）
+ * 源 1：The Guardian Open Platform API（严格锁定非政治、非读者来信、非软广深度特稿）
  */
 async function fetchGuardianArticles(apiKey?: string): Promise<RawFetchedArticle[]> {
   if (!apiKey) return [];
@@ -119,9 +122,10 @@ async function fetchGuardianArticles(apiKey?: string): Promise<RawFetchedArticle
   }> = [
     { tag: 'technology/artificialintelligenceai', domain: 'digital' },
     { tag: 'science/science', domain: 'mission' },
-    { tag: 'lifeandstyle/health-and-wellbeing', domain: 'growth' },
+    { tag: 'environment/climate-crisis', domain: 'sustainability' },
     { tag: 'education/higher-education', domain: 'growth' },
-    { tag: 'environment/wildlife', domain: 'sustainability' },
+    { tag: 'culture/books', domain: 'humanities' },
+    { tag: 'business/economics', domain: 'economy' },
   ];
 
   const picked: RawFetchedArticle[] = [];
@@ -131,9 +135,10 @@ async function fetchGuardianArticles(apiKey?: string): Promise<RawFetchedArticle
 
   for (const spec of chosenTags) {
     try {
+      const tagQuery = `${spec.tag},-tone/letters`;
       const url = `https://content.guardianapis.com/search?tag=${encodeURIComponent(
-        spec.tag
-      )}&page-size=4&order-by=newest&show-fields=bodyText,wordcount&api-key=${encodeURIComponent(
+        tagQuery
+      )}&type=article&page-size=6&order-by=newest&show-fields=bodyText,wordcount&api-key=${encodeURIComponent(
         apiKey.trim()
       )}`;
       const res = await fetch(url);
@@ -144,7 +149,7 @@ async function fetchGuardianArticles(apiKey?: string): Promise<RawFetchedArticle
             sectionId?: string;
             webTitle?: string;
             webUrl?: string;
-            fields?: { bodyText?: string };
+            fields?: { bodyText?: string; wordcount?: string };
           }>;
         };
       };
@@ -153,8 +158,11 @@ async function fetchGuardianArticles(apiKey?: string): Promise<RawFetchedArticle
         if (!item.webTitle || !item.fields?.bodyText) continue;
         if (item.sectionId && GUARDIAN_EXCLUDED_SECTIONS.has(item.sectionId)) continue;
         if (POLITICS_BLOCK_REGEX.test(item.webTitle)) continue;
+        if (GUARDIAN_SKIP_TITLE_REGEX.test(item.webTitle)) continue;
+        const wc = Number(item.fields.wordcount || 0);
+        if (wc > 0 && wc < 380) continue;
 
-        // Guardian bodyText is single-block plain text; group sentences into 3-4 readable paragraphs
+        // Guardian bodyText is single-block plain text; group sentences into 4 readable paragraphs
         const sents = item.fields.bodyText
           .replace(/\s+/g, ' ')
           .trim()
@@ -166,7 +174,7 @@ async function fetchGuardianArticles(apiKey?: string): Promise<RawFetchedArticle
           grouped.push(sents.slice(i, i + 4).join(' '));
         }
         const rawText = trimToTeachingLength(grouped.join('\n\n'), 4);
-        if (rawText.split(/\s+/).length < 160) continue;
+        if (rawText.split(/\s+/).length < 180) continue;
 
         picked.push({
           id: slugId('gdn', item.webTitle),
@@ -444,7 +452,67 @@ async function classifyAndEnrichArticle(
 }
 
 /**
- * 执行一次四路外刊定向抓取 → 合规与主题过滤 → 写入 Supabase 待审核池 (status = 'draft')
+ * 源 5：Sixth Tone（第六声，上海报业集团出品，当代中国青年/文化/科技/社会深度英文特稿）
+ */
+async function fetchSixthToneArticles(): Promise<RawFetchedArticle[]> {
+  try {
+    const res = await fetch('https://www.sixthtone.com/rss', {
+      headers: { 'User-Agent': 'UniversityEnglishReader/1.0' },
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const items = xml.match(/<item[\s\S]*?<\/item>/gi) || [];
+    const results: RawFetchedArticle[] = [];
+
+    for (const item of items.slice(0, 6)) {
+      const title = stripHtml((item.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '');
+      const link = stripHtml((item.match(/<link[^>]*>([\s\S]*?)<\/link>/i) || [])[1] || '');
+      const desc = stripHtml((item.match(/<description[^>]*>([\s\S]*?)<\/description>/i) || [])[1] || '');
+      if (!title || !link || POLITICS_BLOCK_REGEX.test(title)) continue;
+
+      let fullText = desc;
+      try {
+        const artRes = await fetch(link, {
+          headers: { 'User-Agent': 'UniversityEnglishReader/1.0' },
+        });
+        if (artRes.ok) {
+          const html = await artRes.text();
+          const paras = (html.match(/<p[^>]*>([\s\S]*?)<\/p>/gi) || [])
+            .map((p) => stripHtml(p))
+            .filter(
+              (p) =>
+                p.length > 65 &&
+                !/copyright|all rights reserved|editor:|contributions:|sixth tone/i.test(p)
+            );
+          if (paras.length >= 3) {
+            fullText = paras.slice(0, 6).join('\n\n');
+          }
+        }
+      } catch {
+        // Fallback to description
+      }
+
+      const rawText = trimToTeachingLength(fullText, 4);
+      if (rawText.split(/\s+/).length < 120) continue;
+
+      results.push({
+        id: slugId('st', title),
+        title,
+        rawText,
+        sourceName: 'Sixth Tone',
+        sourceUrl: link,
+        defaultDomain: 'mission',
+      });
+      if (results.length >= 2) break;
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 执行一次五路外刊定向抓取 → 合规与主题过滤 → 写入 Supabase 待审核池 (status = 'draft')
  */
 export async function runScheduledArticlePipeline(env: FetcherEnv): Promise<{
   fetched: number;
@@ -454,19 +522,21 @@ export async function runScheduledArticlePipeline(env: FetcherEnv): Promise<{
   sources: Record<string, number>;
   error?: string;
 }> {
-  const [guardian, conversation, sciencedaily, chinadaily] = await Promise.all([
+  const [guardian, conversation, sciencedaily, chinadaily, sixthtone] = await Promise.all([
     fetchGuardianArticles(env.GUARDIAN_API_KEY),
     fetchConversationArticles(),
     fetchScienceDailyArticles(),
     fetchChinaDailyArticles(),
+    fetchSixthToneArticles(),
   ]);
 
-  const allRaw = [...guardian, ...conversation, ...sciencedaily, ...chinadaily];
+  const allRaw = [...guardian, ...conversation, ...sciencedaily, ...chinadaily, ...sixthtone];
   const sources = {
     'The Guardian': guardian.length,
     'The Conversation': conversation.length,
     ScienceDaily: sciencedaily.length,
     'China Daily': chinadaily.length,
+    'Sixth Tone': sixthtone.length,
   };
 
   const rowsToInsert: Array<Record<string, unknown>> = [];
