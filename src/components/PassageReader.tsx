@@ -55,6 +55,7 @@ import {
 import { parseArticleFile } from '../utils/fileImporter';
 import { selectTopComplexSentences } from '../utils/complexPreanalyzer';
 import { lookupPreanalyzedSentence } from '../data/preanalyzedSentences';
+import { THEME_DOMAINS } from '../data/discoveryCatalog';
 import { lookupOfflineDictWord, preloadOfflineDict } from '../utils/offlineDict';
 import {
   extractPassageTextbookHits,
@@ -1118,22 +1119,30 @@ export const PassageReader: React.FC<Props> = ({
         <div className="space-y-5">
           <article className="rounded-xl border border-[#E3E2E0] bg-white px-7 py-8 sm:px-9">
             <header className="mb-6 border-b border-[#E3E2E0]/80 pb-5">
-              {/* Minimal Breadcrumb, Source & Original Link */}
-              {(onBackToDiscovery || passage.sourceLabel || passage.sourceUrl) && (
+              {/* Minimal Breadcrumb, Theme Tag, Source Section & Original Link */}
+              {(onBackToDiscovery || passage.themeDomain || passage.sourceLabel || passage.sourceUrl) && (
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     {onBackToDiscovery && (
                       <button
                         type="button"
                         onClick={onBackToDiscovery}
-                        className="inline-flex items-center gap-1 rounded-md bg-[#F4F3F1] px-2.5 py-1 text-[11px] font-medium text-[#58413E] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A]"
+                        className="inline-flex items-center gap-1 rounded-full bg-[#F4F3F1] px-2.5 py-1 text-[11px] font-medium text-[#58413E] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A]"
                       >
                         <Compass className="h-3 w-3 text-[#872016]" />
                         返回主题导览
                       </button>
                     )}
+                    {passage.themeDomain && (
+                      <span className="rounded-full bg-[#436654] px-3 py-1 text-[11px] font-medium text-white">
+                        {THEME_DOMAINS.find((d) => d.id === passage.themeDomain)?.label ||
+                          passage.themeDomain}
+                      </span>
+                    )}
                     {passage.sourceLabel && (
-                      <span className="text-[11px] text-[#8B716D]">{passage.sourceLabel}</span>
+                      <span className="rounded-full border border-[#E3E2E0] bg-[#FAF9F6] px-2.5 py-1 text-[11px] font-medium text-[#58413E]">
+                        {passage.sourceLabel}
+                      </span>
                     )}
                   </div>
                   {passage.sourceUrl && (

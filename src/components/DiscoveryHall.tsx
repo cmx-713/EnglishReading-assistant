@@ -4,11 +4,13 @@ import {
   BookOpen,
   Clock,
   FileUp,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Target,
   Volume2,
   Square,
+  X,
 } from 'lucide-react';
 import {
   CefrLevel,
@@ -54,6 +56,8 @@ export const DiscoveryHall: React.FC<Props> = ({
   const catalogArticles = articles ?? DISCOVERY_ARTICLES;
   const [selectedDomain, setSelectedDomain] = useState<'ALL' | ThemeDomainId>('ALL');
   const [selectedLevel, setSelectedLevel] = useState<'ALL' | CefrLevel>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(7); // 1 hero + 6 secondary cards initially
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [profileEditorOpen, setProfileEditorOpen] = useState(false);
 
@@ -77,12 +81,33 @@ export const DiscoveryHall: React.FC<Props> = ({
   }, []);
 
   const filteredArticles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return catalogArticles.filter((art) => {
       if (selectedDomain !== 'ALL' && art.themeDomain !== selectedDomain) return false;
       if (selectedLevel !== 'ALL' && art.cefrLevel !== selectedLevel) return false;
+      if (q) {
+        const domainLabel = domainMap.get(art.themeDomain)?.label || '';
+        const haystack = [
+          art.title,
+          art.titleZh,
+          art.hookZh,
+          art.sourceLabel,
+          domainLabel,
+          ...(art.keyExpressions || []),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
       return true;
     });
-  }, [catalogArticles, selectedDomain, selectedLevel]);
+  }, [catalogArticles, selectedDomain, selectedLevel, searchQuery, domainMap]);
+
+  const displayedArticles = useMemo(
+    () => filteredArticles.slice(0, visibleCount),
+    [filteredArticles, visibleCount]
+  );
+  const remainingCount = Math.max(0, filteredArticles.length - displayedArticles.length);
 
   const handlePreviewSpeak = (e: React.MouseEvent, article: DiscoveryArticle) => {
     e.stopPropagation();
@@ -248,65 +273,102 @@ export const DiscoveryHall: React.FC<Props> = ({
       </section>
 
       {/* Single-Row Clean Filter Bar: 6 Thematic Domains + Difficulty */}
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E3E2E0] bg-[#F4F3F1]/75 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSelectedDomain('ALL')}
-            className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-              selectedDomain === 'ALL'
-                ? 'bg-[#872016] text-white'
-                : 'bg-white text-[#58413E] ring-1 ring-[#E3E2E0] hover:bg-[#FAF9F6]'
-            }`}
-          >
-            全部 ({catalogArticles.length})
-          </button>
-          {THEME_DOMAINS.map((domain) => {
-            const active = selectedDomain === domain.id;
-            const count = catalogArticles.filter((a) => a.themeDomain === domain.id).length;
-            return (
-              <button
-                key={domain.id}
-                type="button"
-                onClick={() => setSelectedDomain(domain.id)}
-                title={domain.label}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                  active
-                    ? 'bg-[#436654] text-white'
-                    : 'bg-white text-[#58413E] ring-1 ring-[#E3E2E0] hover:bg-[#FAF9F6] hover:text-[#1A1C1A]'
-                }`}
-              >
-                {domain.shortLabel}
-                <span className={`ml-1 font-mono-num text-[10.5px] ${active ? 'text-white/80' : 'text-[#8B716D]'}`}>
-                  {count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="inline-flex rounded-lg bg-white p-0.5 text-[11.5px] ring-1 ring-[#E3E2E0]">
-          {(
-            [
-              { id: 'ALL', label: '全部难度' },
-              { id: 'B1', label: '四级' },
-              { id: 'B2', label: '六级' },
-              { id: 'C1', label: '原版' },
-            ] as const
-          ).map((lv) => (
+      <section className="space-y-3 rounded-xl border border-[#E3E2E0] bg-[#F4F3F1]/75 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
-              key={lv.id}
               type="button"
-              onClick={() => setSelectedLevel(lv.id)}
-              className={`rounded-[6px] px-2.5 py-1 font-medium transition ${
-                selectedLevel === lv.id
-                  ? 'bg-[#F4F3F1] text-[#872016]'
-                  : 'text-[#58413E] hover:text-[#1A1C1A]'
+              onClick={() => {
+                setSelectedDomain('ALL');
+                setVisibleCount(7);
+              }}
+              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                selectedDomain === 'ALL'
+                  ? 'bg-[#872016] text-white'
+                  : 'bg-white text-[#58413E] ring-1 ring-[#E3E2E0] hover:bg-[#FAF9F6]'
               }`}
             >
-              {lv.label}
+              全部 ({catalogArticles.length})
             </button>
-          ))}
+            {THEME_DOMAINS.map((domain) => {
+              const active = selectedDomain === domain.id;
+              const count = catalogArticles.filter((a) => a.themeDomain === domain.id).length;
+              return (
+                <button
+                  key={domain.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDomain(domain.id);
+                    setVisibleCount(7);
+                  }}
+                  title={domain.label}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                    active
+                      ? 'bg-[#436654] text-white'
+                      : 'bg-white text-[#58413E] ring-1 ring-[#E3E2E0] hover:bg-[#FAF9F6] hover:text-[#1A1C1A]'
+                  }`}
+                >
+                  {domain.shortLabel}
+                  <span className={`ml-1 font-mono-num text-[10.5px] ${active ? 'text-white/80' : 'text-[#8B716D]'}`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8B716D]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setVisibleCount(7);
+                }}
+                placeholder="搜索主题或关键词..."
+                className="w-[175px] rounded-lg border border-[#E3E2E0] bg-white py-1 pl-8 pr-7 text-xs text-[#1A1C1A] outline-none transition focus:w-[215px] focus:border-[#872016]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#8B716D] hover:text-[#1A1C1A]"
+                  title="清空搜索"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex rounded-lg bg-white p-0.5 text-[11.5px] ring-1 ring-[#E3E2E0]">
+              {(
+                [
+                  { id: 'ALL', label: '全部难度' },
+                  { id: 'B1', label: '四级' },
+                  { id: 'B2', label: '六级' },
+                  { id: 'C1', label: '原版' },
+                ] as const
+              ).map((lv) => (
+                <button
+                  key={lv.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedLevel(lv.id);
+                    setVisibleCount(7);
+                  }}
+                  className={`rounded-[6px] px-2.5 py-1 font-medium transition ${
+                    selectedLevel === lv.id
+                      ? 'bg-[#F4F3F1] text-[#872016]'
+                      : 'text-[#58413E] hover:text-[#1A1C1A]'
+                  }`}
+                >
+                  {lv.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -322,6 +384,8 @@ export const DiscoveryHall: React.FC<Props> = ({
             onClick={() => {
               setSelectedDomain('ALL');
               setSelectedLevel('ALL');
+              setSearchQuery('');
+              setVisibleCount(7);
             }}
             className="mt-4 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-4 py-2 text-xs font-medium text-[#872016] hover:bg-[#F4F3F1]"
           >
@@ -332,7 +396,7 @@ export const DiscoveryHall: React.FC<Props> = ({
         <div className="space-y-5">
           {/* Featured Hero Cover Card (Pinned / Top Article) */}
           {(() => {
-            const hero = filteredArticles[0];
+            const hero = displayedArticles[0];
             const domain = domainMap.get(hero.themeDomain);
             const cover = getArticleCoverVisual(
               hero.id,
@@ -434,9 +498,9 @@ export const DiscoveryHall: React.FC<Props> = ({
           })()}
 
           {/* Secondary Atmospheric Magazine Cover Cards */}
-          {filteredArticles.length > 1 && (
+          {displayedArticles.length > 1 && (
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-              {filteredArticles.slice(1).map((article) => {
+              {displayedArticles.slice(1).map((article) => {
                 const domain = domainMap.get(article.themeDomain);
                 const cover = getArticleCoverVisual(
                   article.id,
@@ -532,6 +596,18 @@ export const DiscoveryHall: React.FC<Props> = ({
                   </article>
                 );
               })}
+            </div>
+          )}
+
+          {remainingCount > 0 && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((c) => c + 6)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E3E2E0] bg-white px-5 py-2 text-xs font-medium text-[#58413E] shadow-sm transition hover:border-[#872016]/40 hover:bg-[#FAF9F6] hover:text-[#872016]"
+              >
+                加载更多往期文章（剩余 {remainingCount} 篇）
+              </button>
             </div>
           )}
         </div>

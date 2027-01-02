@@ -155,6 +155,7 @@ async function fetchGuardianArticles(apiKey?: string): Promise<RawFetchedArticle
         response?: {
           results?: Array<{
             sectionId?: string;
+            sectionName?: string;
             webTitle?: string;
             webUrl?: string;
             fields?: { bodyText?: string; wordcount?: string };
@@ -184,11 +185,12 @@ async function fetchGuardianArticles(apiKey?: string): Promise<RawFetchedArticle
         const rawText = trimToTeachingLength(grouped.join('\n\n'), 1200);
         if (rawText.split(/\s+/).length < 220) continue;
 
+        const sectionDisplay = item.sectionName?.trim();
         picked.push({
           id: slugId('gdn', item.webTitle),
           title: item.webTitle.trim(),
           rawText,
-          sourceName: 'The Guardian',
+          sourceName: sectionDisplay ? `The Guardian · ${sectionDisplay}` : 'The Guardian',
           sourceUrl: item.webUrl || '',
           defaultDomain: spec.domain,
         });
@@ -232,7 +234,7 @@ async function fetchConversationArticles(): Promise<RawFetchedArticle[]> {
         id: slugId('conv', title),
         title,
         rawText,
-        sourceName: 'The Conversation (CC)',
+        sourceName: 'The Conversation · Global',
         sourceUrl: link,
         defaultDomain: 'humanities',
       });
@@ -294,7 +296,7 @@ async function fetchScienceDailyArticles(): Promise<RawFetchedArticle[]> {
         id: slugId('sci', title),
         title,
         rawText: fullText,
-        sourceName: 'ScienceDaily',
+        sourceName: 'ScienceDaily · Tech & Science',
         sourceUrl: link,
         defaultDomain: 'digital',
       });
@@ -344,7 +346,7 @@ async function fetchChinaDailyArticles(): Promise<RawFetchedArticle[]> {
           id: slugId('cd', title),
           title,
           rawText,
-          sourceName: 'China Daily',
+          sourceName: 'China Daily · Culture',
           sourceUrl: link,
           defaultDomain: 'mission',
         });
@@ -515,7 +517,7 @@ async function fetchSixthToneArticles(): Promise<RawFetchedArticle[]> {
         id: slugId('st', title),
         title,
         rawText,
-        sourceName: 'Sixth Tone',
+        sourceName: 'Sixth Tone · Culture',
         sourceUrl: link,
         defaultDomain: 'mission',
       });
