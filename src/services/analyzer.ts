@@ -72,6 +72,8 @@ export interface ServerProxyStatus {
   configured: boolean;
   model: string | null;
   hasVision: boolean;
+  supabaseUrl?: string | null;
+  supabaseAnonKey?: string | null;
 }
 
 let cachedProxyStatus: ServerProxyStatus | null = null;
@@ -91,6 +93,8 @@ export async function detectServerProxy(): Promise<ServerProxyStatus> {
           configured: Boolean(data?.configured),
           model: data?.model || null,
           hasVision: Boolean(data?.hasVision),
+          supabaseUrl: data?.supabaseUrl || null,
+          supabaseAnonKey: data?.supabaseAnonKey || null,
         };
         return cachedProxyStatus;
       }

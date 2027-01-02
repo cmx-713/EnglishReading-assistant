@@ -55,6 +55,7 @@ import { diagnoseLearner } from './utils/recommender';
 import {
   fetchPublishedCloudArticles,
   getCurrentUserProfile,
+  initSupabaseRuntime,
   loadCloudLearningState,
   saveCloudLearningState,
   signOutUser,
@@ -171,18 +172,28 @@ export function App() {
   };
 
   useEffect(() => {
-    detectServerProxy().then(setServerProxy);
-    refreshCloudArticles();
-    getCurrentUserProfile().then(async (prof) => {
-      if (!prof) return;
+    let active = true;
+    detectServerProxy().then(async (status) => {
+      if (!active) return;
+      setServerProxy(status);
+      if (status.supabaseUrl && status.supabaseAnonKey) {
+        initSupabaseRuntime(status.supabaseUrl, status.supabaseAnonKey);
+      }
+      refreshCloudArticles();
+      const prof = await getCurrentUserProfile();
+      if (!active || !prof) return;
       setUserSession(prof);
       const cloud = await loadCloudLearningState(prof.id);
+      if (!active) return;
       if (cloud?.records) setRecords({ ...EMPTY_RECORDS, ...cloud.records });
       if (cloud?.vocabBook) setVocabBook(cloud.vocabBook);
       if (cloud?.learnerProfile) {
         setLearnerProfile({ ...DEFAULT_LEARNER_PROFILE, ...cloud.learnerProfile });
       }
     });
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Debounced cloud sync whenever logged-in user updates learning state

@@ -14,15 +14,35 @@ import { buildParagraphsFromTexts } from './analyzer';
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
-export const isSupabaseReady = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
-
 export const SUPABASE_SCHEMA = 'reading_assistant';
 
-export const supabase: SupabaseClient<any, 'reading_assistant'> | null = isSupabaseReady
+export let isSupabaseReady = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+
+export let supabase: SupabaseClient<any, 'reading_assistant'> | null = isSupabaseReady
   ? createClient(SUPABASE_URL!, SUPABASE_ANON_KEY!, {
       db: { schema: SUPABASE_SCHEMA },
     })
   : null;
+
+/**
+ * 适配 Cloudflare Workers 仅支持 Runtime Variables 的部署环境：
+ * 前端启动时从 /api/ai 读取公开的 SUPABASE_URL 与 SUPABASE_ANON_KEY 完成动态初始化。
+ */
+export function initSupabaseRuntime(url?: string | null, anonKey?: string | null): boolean {
+  if (supabase) return true;
+  const cleanUrl = (url || '').trim().replace(/\/+$/, '');
+  const cleanKey = (anonKey || '').trim();
+  if (!cleanUrl || !cleanKey) return false;
+  supabase = createClient(cleanUrl, cleanKey, {
+    db: { schema: SUPABASE_SCHEMA },
+  });
+  isSupabaseReady = true;
+  return true;
+}
+
+export function isSupabaseConfiguredNow(): boolean {
+  return Boolean(supabase);
+}
 
 export interface UserSessionProfile {
   id: string;

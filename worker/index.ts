@@ -35,6 +35,8 @@ interface Env extends SupabaseEnv, FetcherEnv {
   LLM_MODEL?: string;
   LLM_VISION_MODEL?: string;
   ALLOW_RAW_CHAT?: string;
+  VITE_SUPABASE_URL?: string;
+  VITE_SUPABASE_ANON_KEY?: string;
 }
 
 const CORS_HEADERS: Record<string, string> = {
@@ -390,6 +392,8 @@ async function handleApiAi(
       secured: true,
       hasSharedCache: isSupabaseConfigured(env),
       hasGuardianKey: Boolean(env.GUARDIAN_API_KEY),
+      supabaseUrl: env.SUPABASE_URL || env.VITE_SUPABASE_URL || null,
+      supabaseAnonKey: env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY || null,
     });
   }
 

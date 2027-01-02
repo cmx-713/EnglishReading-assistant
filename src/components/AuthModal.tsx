@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Cloud, Loader2, LogIn, X } from 'lucide-react';
 import {
-  isSupabaseReady,
+  isSupabaseConfiguredNow,
   signInStudentByNameAndNo,
   signInWithEmail,
   UserSessionProfile,
@@ -59,7 +59,7 @@ export const AuthModal: React.FC<Props> = ({ open, onClose, onSignedIn }) => {
           </button>
         </div>
 
-        {!isSupabaseReady ? (
+        {!isSupabaseConfiguredNow() ? (
           <div className="space-y-3 text-xs leading-relaxed text-[#58413E]">
             <div className="rounded-lg bg-[#FAF9F6] p-3.5 ring-1 ring-[#E3E2E0]">
               当前处于<strong>免登录体验模式</strong>（未检测到 <code>VITE_SUPABASE_URL</code> 环境变量），所有学习记录保存在本机并支持同步码迁移。
