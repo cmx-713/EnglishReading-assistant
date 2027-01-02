@@ -11,6 +11,7 @@ import {
   ClipboardPaste,
   Compass,
   Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   FileUp,
@@ -254,6 +255,18 @@ export const PassageReader: React.FC<Props> = ({
 
   const activeDifficultyNote =
     difficultyVariant === 'original' ? null : adaptedCache[difficultyVariant]?.noteZh || null;
+
+  const activeWordCount = useMemo(
+    () =>
+      activeParagraphs.reduce(
+        (sum, p) =>
+          sum +
+          p.sentences.reduce((sSum, s) => sSum + s.text.split(/\s+/).filter(Boolean).length, 0),
+        0
+      ),
+    [activeParagraphs]
+  );
+  const activeReadingMinutes = Math.max(1, Math.round(activeWordCount / 160));
 
   const { textbookHits } = useMemo(
     () => extractPassageTextbookHits(activeParagraphs),
@@ -1105,8 +1118,8 @@ export const PassageReader: React.FC<Props> = ({
         <div className="space-y-5">
           <article className="rounded-xl border border-[#E3E2E0] bg-white px-7 py-8 sm:px-9">
             <header className="mb-6 border-b border-[#E3E2E0]/80 pb-5">
-              {/* Minimal Breadcrumb & Source */}
-              {(onBackToDiscovery || passage.sourceLabel) && (
+              {/* Minimal Breadcrumb, Source & Original Link */}
+              {(onBackToDiscovery || passage.sourceLabel || passage.sourceUrl) && (
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     {onBackToDiscovery && (
@@ -1123,6 +1136,17 @@ export const PassageReader: React.FC<Props> = ({
                       <span className="text-[11px] text-[#8B716D]">{passage.sourceLabel}</span>
                     )}
                   </div>
+                  {passage.sourceUrl && (
+                    <a
+                      href={passage.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-[#E3E2E0] bg-[#FAF9F6] px-3 py-1 text-[11.5px] font-medium text-[#436654] transition hover:border-[#436654]/40 hover:bg-[#E6F4F1]/60"
+                    >
+                      查看原文
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
                 </div>
               )}
 
@@ -1132,6 +1156,12 @@ export const PassageReader: React.FC<Props> = ({
               {passage.titleZh && (
                 <p className="mt-1 text-[13.5px] font-medium text-[#58413E]">{passage.titleZh}</p>
               )}
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <span className="font-mono-num inline-flex items-center rounded-full border border-[#E3E2E0] bg-[#FAF9F6] px-3 py-0.5 text-[11.5px] font-medium text-[#58413E]">
+                  约 {activeReadingMinutes} 分钟 · {activeWordCount} 词
+                </span>
+              </div>
 
               {/* Adaptive Difficulty & Full-Passage Audio Bar */}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#FAF9F6] px-3.5 py-2.5 ring-1 ring-[#E3E2E0]/80">
@@ -1409,6 +1439,23 @@ export const PassageReader: React.FC<Props> = ({
                 );
               })}
             </div>
+
+            {passage.sourceUrl && (
+              <div className="mt-7 rounded-xl bg-[#F4F3F1]/85 px-4 py-3 text-[12.5px] text-[#58413E]">
+                已精选截取前 <span className="font-mono-num font-medium text-[#1A1C1A]">{activeWordCount}</span>{' '}
+                词作为标准精读篇幅，可在{' '}
+                <a
+                  href={passage.sourceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-0.5 font-semibold text-[#0F766E] hover:underline"
+                >
+                  原页面
+                  <ExternalLink className="h-3 w-3" />
+                </a>{' '}
+                阅读完整全文。
+              </div>
+            )}
 
             {/* Bottom Self-Check Strip */}
             <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[#E3E2E0] pt-5">

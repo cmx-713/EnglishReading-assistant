@@ -186,7 +186,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
     unitRef: '配套 Book 3 · Unit 1',
     cefrLevel: 'B2',
     sourceLabel: '原创同主题拓展',
-    keyExpressions: ['fragmented attention', 'silent presence', 'deliberate boundaries'],
+    keyExpressions: ['fragmented attention · 碎片化注意力', 'silent presence · 静默陪伴', 'deliberate boundaries · 有意识的边界'],
     summaryZh: '文章剖析了即时通讯带来的碎片化注意力困境，呼吁大学生建立有意识的数字边界，在深度对话中重建真实共情。',
     original: [
       {
@@ -262,7 +262,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
     unitRef: '配套 Book 3 · Unit 5',
     cefrLevel: 'B2',
     sourceLabel: '中国故事专题',
-    keyExpressions: ['cultural continuity', 'precision engineering', 'collective resilience'],
+    keyExpressions: ['cultural continuity · 文化延续', 'precision engineering · 精密工程', 'collective resilience · 集体韧性'],
     summaryZh: '文章以中国探月工程的诗意命名切入，展现几代航天科研团队攻坚克难、将千年文化想象化为精密工程现实的历程。',
     original: [
       {
@@ -338,7 +338,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
     unitRef: '配套 Book 1 · Unit 1',
     cefrLevel: 'B1',
     sourceLabel: '原创同主题拓展',
-    keyExpressions: ['fresh start effect', 'sustainable routine', 'compound progress'],
+    keyExpressions: ['fresh start effect · 全新开始效应', 'sustainable routine · 可持续日常', 'compound progress · 复利式进步'],
     summaryZh: '文章结合大一新生适应期特点，对比“宏大目标”与“微小日常系统”，鼓励学生通过低门槛稳定习惯实现长期成长。',
     original: [
       {
@@ -414,7 +414,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
     unitRef: '配套 Book 2 · Unit 2',
     cefrLevel: 'B2',
     sourceLabel: '原创同主题拓展',
-    keyExpressions: ['interdisciplinary bridge', 'ethical judgment', 'asking the right question'],
+    keyExpressions: ['interdisciplinary bridge · 跨学科桥梁', 'ethical judgment · 伦理判断', 'asking the right question · 提出真问题'],
     summaryZh: '文章回应“人文学科是否过时”的校园热议，指出在 AI 擅长快速生成答案的今天，人文素养所赋予的价值判断与提问力愈发珍贵。',
     original: [
       {
@@ -490,7 +490,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
     unitRef: '配套 Book 3 · Unit 4',
     cefrLevel: 'B2',
     sourceLabel: '原创同主题拓展',
-    keyExpressions: ['sense of ownership', 'quiet mastery', 'dignity of labor'],
+    keyExpressions: ['sense of ownership · 主人翁意识', 'quiet mastery · 沉静的精湛技艺', 'dignity of labor · 劳动尊严'],
     summaryZh: '文章探讨“谋生型劳动者”与“创造型工匠”的心态差异，揭示专注打磨细节如何赋予普通岗位持久的成就感。',
     original: [
       {
@@ -566,7 +566,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
     unitRef: '配套 Book 3 · Unit 3',
     cefrLevel: 'B2',
     sourceLabel: '原创同主题拓展',
-    keyExpressions: ['cultural texture', 'hurried itinerary', 'active observation'],
+    keyExpressions: ['cultural texture · 文化肌理', 'hurried itinerary · 匆忙行程', 'active observation · 主动观察'],
     summaryZh: '文章对比“清单式打卡游”与“沉浸式慢旅行”，指出放慢脚步与当地生活产生真实互动，才能拓宽跨文化认知边界。',
     original: [
       {
@@ -642,7 +642,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
     unitRef: '配套 Book 4 · Unit 1 & Unit 4',
     cefrLevel: 'C1',
     sourceLabel: '时文专题 · 生态与城市',
-    keyExpressions: ['permeable pavement', 'ecological resilience', 'working with nature'],
+    keyExpressions: ['permeable pavement · 透水路面', 'ecological resilience · 生态韧性', 'working with nature · 顺应自然'],
     summaryZh: '文章以中国“海绵城市”实践为例，阐述从“硬性排水对抗自然”到“柔性蓄水顺应自然”的城市生态转型。',
     original: [
       {
@@ -718,7 +718,7 @@ export const DISCOVERY_ARTICLES: DiscoveryArticle[] = [
     unitRef: '配套 Book 4 · Unit 3',
     cefrLevel: 'B2',
     sourceLabel: '每日时文 · 青年与创新',
-    keyExpressions: ['cultural heritage', 'modern functionality', 'authentic storytelling'],
+    keyExpressions: ['cultural heritage · 文化遗产', 'modern functionality · 现代实用性', 'authentic storytelling · 真诚叙事'],
     summaryZh: '文章聚焦当代中国青年设计创业者，展现他们如何用现代功能性与真诚叙事激活传统手工艺，实现商业价值与文化传承双赢。',
     original: [
       {

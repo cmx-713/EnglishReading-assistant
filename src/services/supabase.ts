@@ -305,6 +305,7 @@ export function mapCloudRowToDiscoveryArticle(row: CloudArticleRow): DiscoveryAr
       unitRef: row.unit_ref,
       cefrLevel: (row.cefr_level as CefrLevel) || 'B2',
       sourceLabel: row.source_name,
+      sourceUrl: row.source_url || undefined,
       adaptedVersions: (row.adapted_versions as DiscoveryArticle['passage']['adaptedVersions']) || {},
     },
   };

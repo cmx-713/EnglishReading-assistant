@@ -831,8 +831,21 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                           {art.title}
                         </span>
                       </div>
-                      <div className="mt-0.5 text-[11px] text-[#8B716D]">
-                        {art.source_name} · {art.unit_ref} · {art.cefr_level}
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#8B716D]">
+                        <span>
+                          {art.source_name} · {art.unit_ref} · {art.cefr_level}
+                        </span>
+                        {art.source_url && (
+                          <a
+                            href={art.source_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-0.5 font-medium text-[#436654] hover:underline"
+                          >
+                            查看原文
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">

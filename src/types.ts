@@ -189,6 +189,7 @@ export interface PassageAnalysis {
   unitRef?: string;
   cefrLevel?: CefrLevel;
   sourceLabel?: string;
+  sourceUrl?: string;
   adaptedVersions?: Partial<Record<'b1' | 'b2', AdaptedPassageVersion>>;
 }
 
