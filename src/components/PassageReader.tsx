@@ -182,8 +182,6 @@ export const PassageReader: React.FC<Props> = ({
 }) => {
   const cefrFilter: CefrFilter = 'B2';
   const [fontSize, setFontSize] = useState<'base' | 'lg'>('base');
-  const [highlightExamWords, setHighlightExamWords] = useState<boolean>(true);
-  const [offlineDictReady, setOfflineDictReady] = useState(false);
   const [hoveredSentenceId, setHoveredSentenceId] = useState<string | null>(null);
   const [floatingSentBar, setFloatingSentBar] = useState<{
     sent: PassageSentence;
@@ -357,9 +355,7 @@ export const PassageReader: React.FC<Props> = ({
   );
 
   useEffect(() => {
-    preloadOfflineDict().then((dict) => {
-      if (dict) setOfflineDictReady(true);
-    });
+    preloadOfflineDict();
     preloadTextbookVocab().then((map) => {
       if (map) setTextbookReady(true);
     });
@@ -853,8 +849,13 @@ export const PassageReader: React.FC<Props> = ({
 
   const handleStepComplex = (dir: -1 | 1) => {
     if (complexSentences.length === 0) return;
+    const scrollSentIntoView = (s: PassageSentence) => {
+      const el = document.getElementById(`passage-sent-${s.id}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
     if (!selectedSentence) {
       handleSelectSentence(complexSentences[0]);
+      scrollSentIntoView(complexSentences[0]);
       return;
     }
     const idx = complexSentences.findIndex((s) => s.id === selectedSentence.id);
@@ -863,6 +864,7 @@ export const PassageReader: React.FC<Props> = ({
         ? 0
         : (idx + dir + complexSentences.length) % complexSentences.length;
     handleSelectSentence(complexSentences[nextIdx]);
+    scrollSentIntoView(complexSentences[nextIdx]);
   };
 
   const readFileAsDataUrl = (file: File): Promise<string> =>
@@ -997,14 +999,7 @@ export const PassageReader: React.FC<Props> = ({
 
       const lower = part.toLowerCase();
       const meta = lookupCefrWord(part);
-      const offlineMeta = offlineDictReady ? lookupOfflineDictWord(part) : null;
       const tbMatch = textbookReady ? lookupTextbookWord(part) : null;
-      const isCet6Plus =
-        highlightExamWords &&
-        part.length >= 4 &&
-        ((meta && CEFR_ORDER[meta.cefr] >= CEFR_ORDER.C1) ||
-          (offlineMeta &&
-            (offlineMeta.examTag === '六级核心' || offlineMeta.examTag === '考研高阶')));
       const isReencounter = isReviewReencounter(part, meta?.lemma);
       const isCurrentlySelectedWord =
         activeWord?.sentence.id === sent.id &&
@@ -1018,20 +1013,15 @@ export const PassageReader: React.FC<Props> = ({
         wordClass += 'bg-[#FEF3C7]/85 border-b border-[#D97706]/70 font-medium text-[#92400E]';
       } else if (tbMatch?.isTextbook) {
         wordClass += 'bg-[#E6F4F1]/80 border-b border-[#0F766E]/55 text-[#115E59]';
-      } else if (isCet6Plus) {
-        wordClass += 'border-b border-dashed border-[#8B716D]/60 hover:border-[#872016]';
       }
 
-      const cet6Info = meta && CEFR_ORDER[meta.cefr] >= CEFR_ORDER.C1 ? meta : offlineMeta;
       const tooltip = isReencounter
         ? `生词本待复习词 · 跨文本重遇，点击快速核对释义`
         : tbMatch?.isTextbook
           ? `课本复现 · ${tbMatch.definition}`
-          : isCet6Plus && cet6Info
-            ? `${cet6Info.examTag || formatExamLevel(cet6Info.cefr)} · ${cet6Info.meaning}`
-            : tbMatch
-              ? `词达人核心词 · ${tbMatch.definition}`
-              : '点击在右侧查看释义与例句';
+          : tbMatch
+            ? `词达人核心词 · ${tbMatch.definition}`
+            : '点击在右侧查看释义与例句';
 
       return (
         <span
@@ -1469,28 +1459,6 @@ export const PassageReader: React.FC<Props> = ({
                       A+
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setHighlightExamWords((v) => !v)}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11.5px] font-medium transition ${
-                      highlightExamWords
-                        ? 'border-[#8B716D]/45 bg-white text-[#58413E]'
-                        : 'border-[#E3E2E0] bg-[#FAF9F6] text-[#8B716D]/75 hover:text-[#58413E]'
-                    }`}
-                    title={
-                      highlightExamWords
-                        ? '已开启六级/考研词虚线标注（点击关闭）'
-                        : '已关闭六级/考研词虚线标注（点击开启）'
-                    }
-                  >
-                    <span
-                      className={
-                        highlightExamWords ? 'border-b border-dashed border-[#872016]/70' : ''
-                      }
-                    >
-                      六级+词
-                    </span>
-                  </button>
                 </div>
               </div>
 
@@ -1618,6 +1586,23 @@ export const PassageReader: React.FC<Props> = ({
                             className={`mr-1.5 inline rounded-[4px] px-0.5 py-0.5 transition-colors ${sentBg}`}
                           >
                             {renderSentenceTokens(sent)}
+                            {topComplexIdSet.has(sent.id) && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSelectSentence(sent);
+                                }}
+                                title="已预拆典型长难句，点击 0 秒查看主干与修饰结构"
+                                className={`ml-1 inline-flex items-center rounded px-1.5 py-0.5 font-sans text-[10.5px] font-medium align-middle transition ${
+                                  isSelected
+                                    ? 'bg-[#872016] text-white'
+                                    : 'bg-[#FCDBD6]/55 text-[#872016] hover:bg-[#FCDBD6]'
+                                }`}
+                              >
+                                精析
+                              </button>
+                            )}
                           </span>
                         );
                       })}
@@ -2694,40 +2679,57 @@ export const PassageReader: React.FC<Props> = ({
           ) : (
             /* Editorial Clean High-Level Vocabulary List (With Anti-Passive Mask Self-Test) */
             <section className="preserve-sans rounded-xl border border-[#E3E2E0] bg-white p-5">
-              <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <BookOpen className="h-4 w-4 text-[#436654]" />
                   <h3 className="text-[14px] font-semibold text-[#1A1C1A]">
                     本篇高阶词 ({passageCefrWords.length})
                   </h3>
                 </div>
-                {passageCefrWords.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMaskVocabMeanings((v) => !v);
-                      setRevealedWords({});
-                    }}
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
-                      maskVocabMeanings
-                        ? 'bg-[#FCDBD6]/50 text-[#872016]'
-                        : 'bg-[#F4F3F1] text-[#58413E] hover:text-[#1A1C1A]'
-                    }`}
-                    title="遮挡中文释义，先回忆再点击核对，防范被动浏览"
-                  >
-                    {maskVocabMeanings ? (
-                      <>
-                        <Eye className="h-3 w-3" />
-                        显示释义
-                      </>
-                    ) : (
-                      <>
-                        <EyeOff className="h-3 w-3" />
-                        遮挡自测
-                      </>
-                    )}
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {complexSentences.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const first = complexSentences[0];
+                        handleSelectSentence(first);
+                        const el = document.getElementById(`passage-sent-${first.id}`);
+                        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      }}
+                      className="rounded-md bg-[#FCDBD6]/55 px-2 py-1 text-[11px] font-medium text-[#872016] transition hover:bg-[#FCDBD6]"
+                      title="浏览本篇已预拆解的 5 句典型长难句"
+                    >
+                      长难句 ({complexSentences.length})
+                    </button>
+                  )}
+                  {passageCefrWords.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMaskVocabMeanings((v) => !v);
+                        setRevealedWords({});
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                        maskVocabMeanings
+                          ? 'bg-[#FCDBD6]/50 text-[#872016]'
+                          : 'bg-[#F4F3F1] text-[#58413E] hover:text-[#1A1C1A]'
+                      }`}
+                      title="遮挡中文释义，先回忆再点击核对，防范被动浏览"
+                    >
+                      {maskVocabMeanings ? (
+                        <>
+                          <Eye className="h-3 w-3" />
+                          显示释义
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="h-3 w-3" />
+                          遮挡自测
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {passageCefrWords.length === 0 ? (

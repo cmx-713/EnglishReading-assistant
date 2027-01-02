@@ -26,7 +26,7 @@ export function preloadOfflineDict(): Promise<CompactDictMap | null> {
     return Promise.resolve(null);
   }
 
-  loadPromise = fetch('/dict-cet.json', { cache: 'force-cache' })
+  loadPromise = fetch('/dict-cet.json?v=2')
     .then((res) => (res.ok ? res.json() : null))
     .then((data: CompactDictMap | null) => {
       if (data && typeof data === 'object') {
