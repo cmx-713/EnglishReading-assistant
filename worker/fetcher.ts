@@ -400,12 +400,12 @@ async function classifyAndEnrichArticle(
 
   try {
     const prompt = `你是中国高校《大学英语 1–4》课程内容审核与主题编审助手。请审核以下真实英文外刊文章，判断是否适合中国大一大二课堂精读，并归类到以下 6 大跨册主题域之一：
-- growth（青春成长与人生抉择：B1 U1/U6, B2 U2/U3, B4 U5）
-- humanities（情感、人文与审美视野：B1 U2/U5, B2 U1, B3 U3, B4 U2）
-- mission（时代楷模、家国担当与探索：B1 U3, B2 U4, B3 U2/U5）
-- digital（数字时代与智慧社会：B1 U4, B3 U1, B4 U1）
-- economy（经济、商业与劳动价值：B2 U5, B3 U4/U6, B4 U3）
-- sustainability（极简生活、生态与全球挑战：B2 U6, B4 U4/U6）
+- growth（青春成长与教育思维：B1 U1/U6, B2 U2/U3, B4 U5）
+- humanities（人文艺术与文化视野：B1 U2/U5, B2 U1, B3 U3, B4 U2）
+- mission（科学探索与时代视野：B1 U3, B2 U4, B3 U2/U5）
+- digital（前沿科技与数字社会：B1 U4, B3 U1, B4 U1）
+- economy（经济商业与职场劳动：B2 U5, B3 U4/U6, B4 U3）
+- sustainability（生态气候与可持续发展：B2 U6, B4 U4/U6）
 
 安全红线：若涉及政党选举、地缘冲突、敏感外交争议或涉华偏见，必须设 safe: false！
 严格返回合法 JSON：

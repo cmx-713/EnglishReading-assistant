@@ -57,7 +57,7 @@ export const DiscoveryHall: React.FC<Props> = ({
   const [selectedDomain, setSelectedDomain] = useState<'ALL' | ThemeDomainId>('ALL');
   const [selectedLevel, setSelectedLevel] = useState<'ALL' | CefrLevel>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [visibleCount, setVisibleCount] = useState(7); // 1 hero + 6 secondary cards initially
+  const [visibleCount, setVisibleCount] = useState(5); // 1 hero + 4 secondary cards initially
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [profileEditorOpen, setProfileEditorOpen] = useState(false);
 
@@ -280,7 +280,7 @@ export const DiscoveryHall: React.FC<Props> = ({
               type="button"
               onClick={() => {
                 setSelectedDomain('ALL');
-                setVisibleCount(7);
+                setVisibleCount(5);
               }}
               className={`rounded-full px-3 py-1 text-xs font-medium transition ${
                 selectedDomain === 'ALL'
@@ -299,7 +299,7 @@ export const DiscoveryHall: React.FC<Props> = ({
                   type="button"
                   onClick={() => {
                     setSelectedDomain(domain.id);
-                    setVisibleCount(7);
+                    setVisibleCount(5);
                   }}
                   title={domain.label}
                   className={`rounded-full px-3 py-1 text-xs font-medium transition ${
@@ -325,7 +325,7 @@ export const DiscoveryHall: React.FC<Props> = ({
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
-                  setVisibleCount(7);
+                  setVisibleCount(5);
                 }}
                 placeholder="搜索主题或关键词..."
                 className="w-[175px] rounded-lg border border-[#E3E2E0] bg-white py-1 pl-8 pr-7 text-xs text-[#1A1C1A] outline-none transition focus:w-[215px] focus:border-[#872016]"
@@ -356,7 +356,7 @@ export const DiscoveryHall: React.FC<Props> = ({
                   type="button"
                   onClick={() => {
                     setSelectedLevel(lv.id);
-                    setVisibleCount(7);
+                    setVisibleCount(5);
                   }}
                   className={`rounded-[6px] px-2.5 py-1 font-medium transition ${
                     selectedLevel === lv.id
@@ -385,7 +385,7 @@ export const DiscoveryHall: React.FC<Props> = ({
               setSelectedDomain('ALL');
               setSelectedLevel('ALL');
               setSearchQuery('');
-              setVisibleCount(7);
+              setVisibleCount(5);
             }}
             className="mt-4 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-4 py-2 text-xs font-medium text-[#872016] hover:bg-[#F4F3F1]"
           >
@@ -599,8 +599,8 @@ export const DiscoveryHall: React.FC<Props> = ({
             </div>
           )}
 
-          {remainingCount > 0 && (
-            <div className="flex justify-center pt-2">
+          <div className="flex justify-center pt-2">
+            {remainingCount > 0 ? (
               <button
                 type="button"
                 onClick={() => setVisibleCount((c) => c + 6)}
@@ -608,8 +608,12 @@ export const DiscoveryHall: React.FC<Props> = ({
               >
                 加载更多往期文章（剩余 {remainingCount} 篇）
               </button>
-            </div>
-          )}
+            ) : (
+              <span className="text-[11.5px] text-[#8B716D]">
+                已展示全部 {filteredArticles.length} 篇文章
+              </span>
+            )}
+          </div>
         </div>
       )}
     </div>
