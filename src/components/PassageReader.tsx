@@ -38,6 +38,7 @@ import {
   PassageParagraph,
   PassageQuizQuestion,
   PassageSentence,
+  QuizQuestionSnapshot,
   ReflectionFeedback,
   SavedVocabEntry,
   SentenceAnalysis,
@@ -98,6 +99,7 @@ interface Props {
     quizType: '阅读理解' | '语境词测';
     correctCount: number;
     totalCount: number;
+    details?: QuizQuestionSnapshot[];
   }) => void;
   onRecordDifficulty?: (item: {
     passageTitle: string;
@@ -2107,6 +2109,17 @@ export const PassageReader: React.FC<Props> = ({
                           quizType: '阅读理解',
                           correctCount,
                           totalCount: quizList.length,
+                          details: quizList.map((q) => {
+                            const pickedIdx = selectedAnswers[q.id];
+                            return {
+                              question: q.question,
+                              userAnswer:
+                                pickedIdx !== undefined ? q.options[pickedIdx] || '未作答' : '未作答',
+                              correctAnswer: q.options[q.answerIndex] || '',
+                              isCorrect: pickedIdx === q.answerIndex,
+                              explanation: q.explanation,
+                            };
+                          }),
                         });
                       }}
                       className="rounded-lg bg-[#872016] px-5 py-2.5 text-xs font-medium text-white transition hover:bg-[#6E1810] disabled:opacity-50"
@@ -2266,6 +2279,16 @@ export const PassageReader: React.FC<Props> = ({
                           quizType: '语境词测',
                           correctCount,
                           totalCount: clozeList.length,
+                          details: clozeList.map((c) => {
+                            const chosen = clozeAnswers[c.id] || '未填';
+                            return {
+                              question: c.sentenceWithBlank,
+                              userAnswer: chosen,
+                              correctAnswer: `${c.targetWord}（${c.meaning}）`,
+                              isCorrect: chosen.toLowerCase() === c.targetWord.toLowerCase(),
+                              explanation: c.clue,
+                            };
+                          }),
                         });
                       }}
                       className="rounded-lg bg-[#872016] px-5 py-2.5 text-xs font-medium text-white transition hover:bg-[#6E1810] disabled:opacity-50"

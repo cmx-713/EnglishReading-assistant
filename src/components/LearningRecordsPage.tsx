@@ -1,6 +1,24 @@
-import React, { useRef, useState } from 'react';
-import { Check, Copy, Download, FileDown, FileUp, KeyRound, Trash2, X } from 'lucide-react';
-import { LearningRecords, SavedVocabEntry, SentenceAnalysis } from '../types';
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  FileDown,
+  FileUp,
+  KeyRound,
+  Trash2,
+  X,
+  XCircle,
+} from 'lucide-react';
+import {
+  DifficultyVariant,
+  LearningRecords,
+  SavedVocabEntry,
+  SentenceAnalysis,
+} from '../types';
 
 function encodeSyncCode(payload: unknown): string {
   const json = JSON.stringify(payload);
@@ -31,6 +49,9 @@ function decodeSyncCode(code: string): {
 interface Props {
   records: LearningRecords;
   vocabBook: SavedVocabEntry[];
+  availablePassageTitles?: string[];
+  onOpenPassageByTitle?: (title: string, variant?: DifficultyVariant) => void;
+  onJumpToVocab?: () => void;
   onJumpToSentence: (sentence: string, preloaded?: SentenceAnalysis) => void;
   onImportBackup: (data: { records?: LearningRecords; vocabBook?: SavedVocabEntry[] }) => void;
   onClearRecords: () => void;
@@ -39,16 +60,41 @@ interface Props {
 export const LearningRecordsPage: React.FC<Props> = ({
   records,
   vocabBook,
+  availablePassageTitles = [],
+  onOpenPassageByTitle,
+  onJumpToVocab,
   onJumpToSentence,
   onImportBackup,
   onClearRecords,
 }) => {
-  const [activeTab, setActiveTab] = useState<'sentences' | 'imitations' | 'quizzes'>('sentences');
+  const [activeTab, setActiveTab] = useState<'sentences' | 'reflections' | 'imitations' | 'quizzes'>(
+    'sentences'
+  );
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [importTip, setImportTip] = useState<string | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
   const [syncCodeInput, setSyncCodeInput] = useState('');
   const [copiedSync, setCopiedSync] = useState(false);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
+  const detailsSectionRef = useRef<HTMLElement | null>(null);
+
+  const reflections = records.reflections || [];
+
+  const availableTitleSet = useMemo(
+    () => new Set(availablePassageTitles.map((t) => t.trim().toLowerCase())),
+    [availablePassageTitles]
+  );
+
+  const canOpenPassage = (title: string) =>
+    Boolean(onOpenPassageByTitle && availableTitleSet.has(title.trim().toLowerCase()));
+
+  const toggleExpand = (id: string) =>
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+
+  const jumpToTab = (nextTab: 'sentences' | 'reflections' | 'imitations' | 'quizzes') => {
+    setActiveTab(nextTab);
+    detailsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const avgImitationScore =
     records.imitations.length > 0
@@ -81,6 +127,7 @@ export const LearningRecordsPage: React.FC<Props> = ({
       `## 一、学习统计概览`,
       `- 精析长难句：**${records.sentences.length}** 句`,
       `- 收藏高阶生词：**${vocabBook.length}** 词`,
+      `- 完成读后微思辨：**${reflections.length}** 篇`,
       `- 完成句型仿写：**${records.imitations.length}** 句${avgImitationScore !== null ? `（平均分 ${avgImitationScore}）` : ''}`,
       `- 完成篇章自测：**${records.quizzes.length}** 次${quizAccuracy !== null ? `（总正确率 ${quizAccuracy}%）` : ''}`,
       ...(diffTotal > 0
@@ -308,49 +355,79 @@ export const LearningRecordsPage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Unified 4-Column Horizontal Metric Strip (Matching clause_6) */}
+      {/* Unified 4-Column Interactive Metric Strip */}
       <section className="grid grid-cols-2 divide-y divide-[#E3E2E0] rounded-xl border border-[#E3E2E0] bg-white lg:grid-cols-4 lg:divide-x lg:divide-y-0">
-        <div className="px-6 py-5">
-          <div className="text-xs text-[#8B716D]">精析长难句</div>
+        <button
+          type="button"
+          onClick={() => jumpToTab('sentences')}
+          className="px-6 py-5 text-left transition hover:bg-[#FAF9F6]"
+        >
+          <div className="flex items-center justify-between text-xs text-[#8B716D]">
+            <span>精析长难句</span>
+            <span className="text-[11px] text-[#872016]">查看详情 →</span>
+          </div>
           <div className="mt-2 flex items-baseline gap-1.5">
             <span className="font-english text-[30px] font-semibold leading-none text-[#1A1C1A]">
               {records.sentences.length}
             </span>
             <span className="text-xs text-[#8B716D]">句</span>
           </div>
-        </div>
+        </button>
 
-        <div className="px-6 py-5">
-          <div className="text-xs text-[#8B716D]">收藏高阶词</div>
+        <button
+          type="button"
+          onClick={() => onJumpToVocab?.()}
+          className="px-6 py-5 text-left transition hover:bg-[#FAF9F6]"
+        >
+          <div className="flex items-center justify-between text-xs text-[#8B716D]">
+            <span>收藏高阶词</span>
+            <span className="text-[11px] text-[#436654]">打开生词本 →</span>
+          </div>
           <div className="mt-2 flex items-baseline gap-1.5">
             <span className="font-english text-[30px] font-semibold leading-none text-[#436654]">
               {vocabBook.length}
             </span>
             <span className="text-xs text-[#8B716D]">词</span>
           </div>
-        </div>
+        </button>
 
-        <div className="px-6 py-5">
-          <div className="text-xs text-[#8B716D]">完成句型仿写</div>
+        <button
+          type="button"
+          onClick={() =>
+            jumpToTab(reflections.length >= records.imitations.length && reflections.length > 0 ? 'reflections' : 'imitations')
+          }
+          className="px-6 py-5 text-left transition hover:bg-[#FAF9F6]"
+        >
+          <div className="flex items-center justify-between text-xs text-[#8B716D]">
+            <span>微思辨与仿写</span>
+            <span className="text-[11px] text-[#872016]">查看详情 →</span>
+          </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="font-english text-[30px] font-semibold leading-none text-[#1A1C1A]">
-              {records.imitations.length}
+              {reflections.length + records.imitations.length}
             </span>
             <span className="text-xs text-[#8B716D]">
-              {avgImitationScore !== null ? `均分 ${avgImitationScore}` : '句'}
+              思辨 {reflections.length} · 仿写 {records.imitations.length}
             </span>
           </div>
-        </div>
+        </button>
 
-        <div className="px-6 py-5">
-          <div className="text-xs text-[#8B716D]">篇章自测正确率</div>
+        <button
+          type="button"
+          onClick={() => jumpToTab('quizzes')}
+          className="px-6 py-5 text-left transition hover:bg-[#FAF9F6]"
+        >
+          <div className="flex items-center justify-between text-xs text-[#8B716D]">
+            <span>篇章自测正确率</span>
+            <span className="text-[11px] text-[#872016]">查看详情 →</span>
+          </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="font-english text-[30px] font-semibold leading-none text-[#872016]">
               {quizAccuracy !== null ? `${quizAccuracy}%` : '—'}
             </span>
             <span className="text-xs text-[#8B716D]">共 {records.quizzes.length} 次</span>
           </div>
-        </div>
+        </button>
       </section>
 
       {/* Adaptive Difficulty Climbing Trajectory */}
@@ -408,7 +485,7 @@ export const LearningRecordsPage: React.FC<Props> = ({
             </div>
 
             <div className="flex flex-wrap gap-1.5 pt-1">
-              {diffLogs.slice(0, 6).map((item) => {
+              {diffLogs.slice(0, 8).map((item) => {
                 const label =
                   item.variant === 'b1' ? '四级' : item.variant === 'b2' ? '六级' : '原版';
                 const badgeCls =
@@ -417,18 +494,27 @@ export const LearningRecordsPage: React.FC<Props> = ({
                     : item.variant === 'b2'
                       ? 'bg-[#C2E9D3]/50 text-[#436654]'
                       : 'bg-[#FCDBD6]/55 text-[#872016]';
+                const clickable = canOpenPassage(item.passageTitle);
                 return (
-                  <span
+                  <button
                     key={item.id}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[#E3E2E0] bg-[#FAF9F6] px-2.5 py-1 text-[11px] text-[#58413E]"
+                    type="button"
+                    disabled={!clickable}
+                    onClick={() =>
+                      clickable && onOpenPassageByTitle?.(item.passageTitle, item.variant)
+                    }
+                    title={clickable ? `点击以「${label}」档位回看《${item.passageTitle}》` : item.passageTitle}
+                    className={`inline-flex items-center gap-1.5 rounded-md border border-[#E3E2E0] bg-[#FAF9F6] px-2.5 py-1 text-[11px] text-[#58413E] transition ${
+                      clickable ? 'cursor-pointer hover:border-[#872016]/45 hover:bg-white' : ''
+                    }`}
                   >
-                    <span className="max-w-[160px] truncate font-english font-medium text-[#1A1C1A]">
+                    <span className="max-w-[180px] truncate font-english font-medium text-[#1A1C1A]">
                       {item.passageTitle}
                     </span>
                     <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${badgeCls}`}>
                       {label}
                     </span>
-                  </span>
+                  </button>
                 );
               })}
             </div>
@@ -437,11 +523,15 @@ export const LearningRecordsPage: React.FC<Props> = ({
       </section>
 
       {/* Detailed Records Paper Sheet */}
-      <section className="rounded-xl border border-[#E3E2E0] bg-white px-6 py-5">
+      <section
+        ref={detailsSectionRef}
+        className="rounded-xl border border-[#E3E2E0] bg-white px-6 py-5"
+      >
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E2E0]">
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center gap-6">
             {[
               { id: 'sentences' as const, label: `长难句历史 (${records.sentences.length})` },
+              { id: 'reflections' as const, label: `微思辨记录 (${reflections.length})` },
               { id: 'imitations' as const, label: `仿写成果 (${records.imitations.length})` },
               { id: 'quizzes' as const, label: `自测记录 (${records.quizzes.length})` },
             ].map((tab) => (
@@ -464,6 +554,7 @@ export const LearningRecordsPage: React.FC<Props> = ({
           </div>
 
           {(records.sentences.length > 0 ||
+            reflections.length > 0 ||
             records.imitations.length > 0 ||
             records.quizzes.length > 0) && (
             <button
@@ -484,36 +575,194 @@ export const LearningRecordsPage: React.FC<Props> = ({
         {activeTab === 'sentences' && (
           records.sentences.length === 0 ? (
             <div className="py-14 text-center text-xs text-[#8B716D]">
-              还没有解析记录。在「单句精析」或「篇章伴读」中解析任意句子，这里会自动为你沉淀。
+              还没有解析记录。在「阅读工作台」或「长难句精析」中拆解任意句子，这里会自动为你沉淀。
             </div>
           ) : (
             <div className="divide-y divide-[#E3E2E0]">
-              {records.sentences.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-start justify-between gap-6 py-4"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="font-english text-[16.5px] leading-relaxed text-[#1A1C1A]">
-                      {item.sentence}
-                    </p>
-                    <p className="mt-1 text-[13px] text-[#58413E]">{item.translation}</p>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11.5px]">
-                      <span className="text-[#436654]">
-                        {item.analysis.difficultyReason}
-                      </span>
-                      <span className="text-[#8B716D]">· {item.analyzedAt}</span>
+              {records.sentences.map((item) => {
+                const open = Boolean(expandedIds[item.id]);
+                return (
+                  <div key={item.id} className="py-4">
+                    <div
+                      onClick={() => toggleExpand(item.id)}
+                      className="flex cursor-pointer items-start justify-between gap-4 rounded-lg px-2 py-1 transition hover:bg-[#FAF9F6]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-english text-[16.5px] leading-relaxed text-[#1A1C1A]">
+                          {item.sentence}
+                        </p>
+                        <p className="mt-1 text-[13px] text-[#58413E]">{item.translation}</p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11.5px]">
+                          <span className="text-[#436654]">{item.analysis.difficultyReason}</span>
+                          <span className="text-[#8B716D]">· {item.analyzedAt}</span>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-3 pt-1 text-xs">
+                        <span className="inline-flex items-center gap-1 text-[#58413E]">
+                          {open ? '收起详情' : '展开拆解'}
+                          {open ? (
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onJumpToSentence(item.sentence, item.analysis);
+                          }}
+                          className="font-medium text-[#872016] hover:underline"
+                        >
+                          去精析台 →
+                        </button>
+                      </div>
                     </div>
+
+                    {open && (
+                      <div className="mt-3 space-y-3 rounded-xl border border-[#E3E2E0] bg-[#FAF9F6] p-4 text-xs">
+                        {item.analysis.clauses && item.analysis.clauses.length > 0 && (
+                          <div className="space-y-2.5">
+                            <div className="font-semibold text-[#1A1C1A]">主干与从句结构</div>
+                            {item.analysis.clauses.map((clause) => (
+                              <div
+                                key={clause.id}
+                                className={`border-l-2 pl-3 ${
+                                  !clause.parentNodeId ? 'border-[#872016]' : 'border-[#004E5A]'
+                                }`}
+                              >
+                                <div className="mb-1 text-[11px] font-medium text-[#872016]">
+                                  {clause.type}
+                                  {clause.functionNote ? ` · ${clause.functionNote}` : ''}
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {clause.tokens.map((tok) => (
+                                    <span
+                                      key={tok.id}
+                                      className="rounded bg-white px-2 py-1 ring-1 ring-[#E3E2E0]"
+                                    >
+                                      <span className="font-english font-medium text-[#1A1C1A]">
+                                        {tok.text}
+                                      </span>
+                                      <span className="ml-1 text-[10.5px] text-[#8B716D]">
+                                        ({tok.role})
+                                      </span>
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {item.analysis.senseGroups && item.analysis.senseGroups.length > 0 && (
+                          <div>
+                            <div className="mb-1.5 font-semibold text-[#1A1C1A]">中文意群对照</div>
+                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                              {item.analysis.senseGroups.map((g, gIdx) => (
+                                <div
+                                  key={gIdx}
+                                  className="rounded-lg bg-white px-3 py-2 ring-1 ring-[#E3E2E0]/80"
+                                >
+                                  <div className="font-english text-[#1A1C1A]">{g.en}</div>
+                                  <div className="mt-0.5 text-[#436654]">{g.zh}</div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onJumpToSentence(item.sentence, item.analysis)}
-                    className="shrink-0 pt-1 text-xs font-medium text-[#872016] hover:underline"
-                  >
-                    查看拆解 →
-                  </button>
-                </div>
-              ))}
+                );
+              })}
+            </div>
+          )
+        )}
+
+        {activeTab === 'reflections' && (
+          reflections.length === 0 ? (
+            <div className="py-14 text-center text-xs text-[#8B716D]">
+              还没有读后微思辨记录。在「阅读工作台」文末回应「带着问题读」提交 1–2 句英文观点即可沉淀于此。
+            </div>
+          ) : (
+            <div className="divide-y divide-[#E3E2E0]">
+              {reflections.map((rf) => {
+                const open = expandedIds[rf.id] ?? true;
+                const clickable = canOpenPassage(rf.passageTitle);
+                return (
+                  <div key={rf.id} className="py-4 text-xs">
+                    <div
+                      onClick={() => toggleExpand(rf.id)}
+                      className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-1 transition hover:bg-[#FAF9F6]"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-english text-[15px] font-semibold text-[#1A1C1A]">
+                          {rf.passageTitle}
+                        </span>
+                        {rf.usedExpressions && rf.usedExpressions.length > 0 && (
+                          <span className="rounded-full bg-[#E6F4F1] px-2 py-0.5 text-[10.5px] font-medium text-[#0F766E]">
+                            迁移表达：{rf.usedExpressions.join(' · ')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono-num text-[11px] text-[#8B716D]">
+                          {rf.createdAt}
+                        </span>
+                        {clickable && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenPassageByTitle?.(rf.passageTitle);
+                            }}
+                            className="font-medium text-[#872016] hover:underline"
+                          >
+                            回看原文 →
+                          </button>
+                        )}
+                        {open ? (
+                          <ChevronUp className="h-3.5 w-3.5 text-[#8B716D]" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 text-[#8B716D]" />
+                        )}
+                      </div>
+                    </div>
+
+                    {open && (
+                      <div className="mt-2.5 space-y-2.5 rounded-xl border border-[#E3E2E0] bg-[#FAF9F6] p-4">
+                        <div className="text-[#58413E]">
+                          <span className="font-semibold text-[#872016]">导读问题：</span>
+                          {rf.promptZh}
+                        </div>
+                        <div className="rounded-lg bg-white p-3 ring-1 ring-[#E3E2E0]/80">
+                          <div className="mb-1 text-[11px] text-[#8B716D]">我的英文回答</div>
+                          <p className="font-english text-[14.5px] leading-relaxed text-[#1A1C1A]">
+                            {rf.studentResponse}
+                          </p>
+                        </div>
+                        {rf.praise && (
+                          <div className="text-[#1A1C1A]">
+                            <span className="font-semibold text-[#436654]">
+                              原文理解与观点核验：
+                            </span>
+                            {rf.praise}
+                          </div>
+                        )}
+                        {rf.polishedVersion && (
+                          <div className="rounded-lg bg-white p-3 ring-1 ring-[#E3E2E0]/80">
+                            <div className="mb-1 text-[11px] text-[#436654]">地道温和润色版</div>
+                            <p className="font-english text-[14.5px] leading-relaxed text-[#1A1C1A]">
+                              {rf.polishedVersion}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )
         )}
@@ -521,35 +770,64 @@ export const LearningRecordsPage: React.FC<Props> = ({
         {activeTab === 'imitations' && (
           records.imitations.length === 0 ? (
             <div className="py-14 text-center text-xs text-[#8B716D]">
-              还没有仿写记录。在「单句精析 → 改写与仿写 → 句型仿写」中提交一句仿写即可保存。
+              还没有仿写记录。在「长难句精析 → 改写与仿写 → 句型仿写」中提交一句仿写即可保存。
             </div>
           ) : (
             <div className="divide-y divide-[#E3E2E0]">
-              {records.imitations.map((im) => (
-                <div key={im.id} className="py-4 text-xs">
-                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-[#436654]">骨架：{im.pattern}</span>
-                    <div className="font-mono-num flex items-center gap-2">
-                      {im.score > 0 && (
-                        <span className="font-semibold text-[#872016]">{im.score} 分</span>
-                      )}
-                      <span className="text-[#8B716D]">{im.createdAt}</span>
+              {records.imitations.map((im) => {
+                const open = Boolean(expandedIds[im.id]);
+                return (
+                  <div key={im.id} className="py-4 text-xs">
+                    <div
+                      onClick={() => toggleExpand(im.id)}
+                      className="cursor-pointer rounded-lg px-2 py-1 transition hover:bg-[#FAF9F6]"
+                    >
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-[#436654]">骨架：{im.pattern}</span>
+                        <div className="font-mono-num flex items-center gap-3">
+                          {im.score > 0 && (
+                            <span className="font-semibold text-[#872016]">{im.score} 分</span>
+                          )}
+                          <span className="text-[#8B716D]">{im.createdAt}</span>
+                          {im.sourceSentence && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onJumpToSentence(im.sourceSentence);
+                              }}
+                              className="font-sans font-medium text-[#872016] hover:underline"
+                            >
+                              回看原句精析 →
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-[#58413E]">
+                        我的仿写：
+                        <span className="font-english text-[14.5px] text-[#1A1C1A]">
+                          {im.studentSentence}
+                        </span>
+                      </p>
+                      <p className="mt-1 text-[#58413E]">
+                        润色参考：
+                        <span className="font-english text-[14.5px] text-[#436654]">
+                          {im.polishedVersion}
+                        </span>
+                      </p>
                     </div>
+
+                    {open && im.sourceSentence && (
+                      <div className="mt-2.5 rounded-xl border border-[#E3E2E0] bg-[#FAF9F6] p-3.5">
+                        <div className="mb-1 text-[11px] text-[#8B716D]">被仿写原句</div>
+                        <p className="font-english text-[14px] leading-relaxed text-[#1A1C1A]">
+                          {im.sourceSentence}
+                        </p>
+                      </div>
+                    )}
                   </div>
-                  <p className="text-[#58413E]">
-                    我的仿写：
-                    <span className="font-english text-[14.5px] text-[#1A1C1A]">
-                      {im.studentSentence}
-                    </span>
-                  </p>
-                  <p className="mt-1 text-[#58413E]">
-                    润色参考：
-                    <span className="font-english text-[14.5px] text-[#436654]">
-                      {im.polishedVersion}
-                    </span>
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )
         )}
@@ -557,39 +835,118 @@ export const LearningRecordsPage: React.FC<Props> = ({
         {activeTab === 'quizzes' && (
           records.quizzes.length === 0 ? (
             <div className="py-14 text-center text-xs text-[#8B716D]">
-              还没有篇章自测记录。在「篇章伴读」文末完成阅读理解或语境词测后成绩会显示在此。
+              还没有篇章自测记录。在「阅读工作台」文末完成阅读理解或语境词测后成绩与题目详情会沉淀在此。
             </div>
           ) : (
             <div className="divide-y divide-[#E3E2E0]">
               {records.quizzes.map((qz) => {
                 const rate = Math.round((qz.correctCount / Math.max(1, qz.totalCount)) * 100);
+                const open = Boolean(expandedIds[qz.id]);
+                const clickable = canOpenPassage(qz.passageTitle);
+                const hasDetails = Array.isArray(qz.details) && qz.details.length > 0;
                 return (
-                  <div
-                    key={qz.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-4 text-xs"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-[#436654]">{qz.quizType}</span>
-                        <span className="text-[#E3E2E0]">·</span>
-                        <span className="font-english text-[14.5px] font-medium text-[#1A1C1A]">
-                          {qz.passageTitle}
+                  <div key={qz.id} className="py-4 text-xs">
+                    <div
+                      onClick={() => toggleExpand(qz.id)}
+                      className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-1 transition hover:bg-[#FAF9F6]"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-[#436654]">{qz.quizType}</span>
+                          <span className="text-[#E3E2E0]">·</span>
+                          <span className="font-english text-[14.5px] font-medium text-[#1A1C1A]">
+                            {qz.passageTitle}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-[#8B716D]">{qz.createdAt}</div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono-num text-[#58413E]">
+                          {qz.correctCount} / {qz.totalCount} 题
+                        </span>
+                        <span
+                          className={`font-mono-num font-semibold ${
+                            rate >= 80 ? 'text-[#436654]' : 'text-[#872016]'
+                          }`}
+                        >
+                          {rate}%
+                        </span>
+                        {clickable && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenPassageByTitle?.(qz.passageTitle);
+                            }}
+                            className="font-medium text-[#872016] hover:underline"
+                          >
+                            回看原文 →
+                          </button>
+                        )}
+                        <span className="inline-flex items-center gap-0.5 text-[#58413E]">
+                          {open ? '收起' : '题目详情'}
+                          {open ? (
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          )}
                         </span>
                       </div>
-                      <div className="mt-1 text-[11px] text-[#8B716D]">{qz.createdAt}</div>
                     </div>
-                    <div className="font-mono-num flex items-center gap-3">
-                      <span className="text-[#58413E]">
-                        {qz.correctCount} / {qz.totalCount} 题
-                      </span>
-                      <span
-                        className={`font-semibold ${
-                          rate >= 80 ? 'text-[#436654]' : 'text-[#872016]'
-                        }`}
-                      >
-                        {rate}%
-                      </span>
-                    </div>
+
+                    {open && (
+                      <div className="mt-3 space-y-2.5 rounded-xl border border-[#E3E2E0] bg-[#FAF9F6] p-4">
+                        {hasDetails ? (
+                          qz.details!.map((d, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-lg border border-[#E3E2E0] bg-white p-3"
+                            >
+                              <div className="mb-1 flex items-start justify-between gap-2">
+                                <p className="font-english text-[13.5px] font-medium leading-relaxed text-[#1A1C1A]">
+                                  {idx + 1}. {d.question}
+                                </p>
+                                {d.isCorrect ? (
+                                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#436654]" />
+                                ) : (
+                                  <XCircle className="h-4 w-4 shrink-0 text-[#872016]" />
+                                )}
+                              </div>
+                              <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px]">
+                                <span className={d.isCorrect ? 'text-[#436654]' : 'text-[#872016]'}>
+                                  我的作答：<span className="font-english">{d.userAnswer}</span>
+                                </span>
+                                {!d.isCorrect && (
+                                  <span className="text-[#436654]">
+                                    正确答案：<span className="font-english">{d.correctAnswer}</span>
+                                  </span>
+                                )}
+                              </div>
+                              {d.explanation && (
+                                <p className="mt-1.5 text-[11.5px] leading-relaxed text-[#58413E]">
+                                  解析：{d.explanation}
+                                </p>
+                              )}
+                            </div>
+                          ))
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[#58413E]">
+                            <span>
+                              该条为早期简略记录；新提交的自测题将在此完整保存每道题的作答与解析快照。
+                            </span>
+                            {clickable && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPassageByTitle?.(qz.passageTitle)}
+                                className="font-medium text-[#872016] hover:underline"
+                              >
+                                打开原文查看自测题 →
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}

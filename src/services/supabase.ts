@@ -500,7 +500,7 @@ export async function insertManualTeacherArticle(input: {
   sourceName: string;
   sourceUrl: string;
   isPinned: boolean;
-}): Promise<void> {
+}): Promise<CloudArticleRow> {
   if (!supabase) throw new Error('尚未配置 Supabase');
   const id = `manual-${Date.now()}`;
   const paragraphs = buildParagraphsFromTexts(
@@ -510,27 +510,32 @@ export async function insertManualTeacherArticle(input: {
       .filter((x) => x.text),
     id
   );
-  const { error } = await supabase.from('articles').insert({
-    id,
-    title: input.title.trim(),
-    title_zh: input.titleZh.trim() || input.title.trim(),
-    hook_zh: input.hookZh.trim(),
-    raw_text: input.rawText.trim(),
-    summary_zh: input.hookZh.trim(),
-    theme_domain: input.themeDomain,
-    book_tag: input.bookTag,
-    unit_ref: input.unitRef.trim() || '教师精选拓展',
-    cefr_level: input.cefrLevel,
-    source_name: input.sourceName.trim() || '教师精选语料',
-    source_url: input.sourceUrl.trim(),
-    key_expressions: [],
-    paragraphs_json: paragraphs,
-    adapted_versions: {},
-    status: 'published',
-    is_pinned: input.isPinned,
-    ai_relevance_score: 10,
-    ai_safety_note: '教师手动审核上架',
-    published_at: new Date().toISOString(),
-  });
+  const { data, error } = await supabase
+    .from('articles')
+    .insert({
+      id,
+      title: input.title.trim(),
+      title_zh: input.titleZh.trim() || input.title.trim(),
+      hook_zh: input.hookZh.trim(),
+      raw_text: input.rawText.trim(),
+      summary_zh: input.hookZh.trim(),
+      theme_domain: input.themeDomain,
+      book_tag: input.bookTag,
+      unit_ref: input.unitRef.trim() || '教师精选拓展',
+      cefr_level: input.cefrLevel,
+      source_name: input.sourceName.trim() || '教师精选语料',
+      source_url: input.sourceUrl.trim(),
+      key_expressions: [],
+      paragraphs_json: paragraphs,
+      adapted_versions: {},
+      status: 'published',
+      is_pinned: input.isPinned,
+      ai_relevance_score: 10,
+      ai_safety_note: '教师手动审核上架',
+      published_at: new Date().toISOString(),
+    })
+    .select('*')
+    .single();
   if (error) throw new Error(error.message);
+  return data as CloudArticleRow;
 }

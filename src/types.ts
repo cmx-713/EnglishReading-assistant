@@ -244,6 +244,14 @@ export interface ImitationRecordItem {
   timestamp?: number;
 }
 
+export interface QuizQuestionSnapshot {
+  question: string;
+  userAnswer: string;
+  correctAnswer: string;
+  isCorrect: boolean;
+  explanation?: string;
+}
+
 export interface QuizRecordItem {
   id: string;
   passageTitle: string;
@@ -252,6 +260,7 @@ export interface QuizRecordItem {
   totalCount: number;
   createdAt: string;
   timestamp?: number;
+  details?: QuizQuestionSnapshot[];
 }
 
 export interface DifficultyRecordItem {

@@ -27,6 +27,7 @@ import {
   ModelConfig,
   ParagraphSentence,
   PassageAnalysis,
+  QuizQuestionSnapshot,
   ReflectionFeedback,
   SavedVocabEntry,
   SentenceAnalysis,
@@ -315,6 +316,7 @@ export function App() {
     quizType: '阅读理解' | '语境词测';
     correctCount: number;
     totalCount: number;
+    details?: QuizQuestionSnapshot[];
   }) => {
     setRecords((prev) => ({
       ...prev,
@@ -978,6 +980,16 @@ export function App() {
             <LearningRecordsPage
               records={records}
               vocabBook={vocabBook}
+              availablePassageTitles={mergedCatalogArticles.map((a) => a.title)}
+              onOpenPassageByTitle={(title, variant = 'original') => {
+                const found = mergedCatalogArticles.find(
+                  (a) => a.title.trim().toLowerCase() === title.trim().toLowerCase()
+                );
+                if (found) {
+                  handleOpenDiscoveryArticle(found, variant);
+                }
+              }}
+              onJumpToVocab={() => setAppMode('vocab')}
               onJumpToSentence={(sent, preloaded) =>
                 handleJumpToSingleMode(sent, preloaded, {
                   mode: 'records',

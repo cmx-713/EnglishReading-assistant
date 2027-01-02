@@ -563,7 +563,7 @@ export const TeacherDashboard: React.FC<Props> = ({
     setSavingManual(true);
     setStatusMsg(null);
     try {
-      await insertManualTeacherArticle({
+      const createdArt = await insertManualTeacherArticle({
         title: mTitle,
         titleZh: mTitleZh,
         hookZh: mHookZh,
@@ -576,6 +576,7 @@ export const TeacherDashboard: React.FC<Props> = ({
         sourceUrl: mUrl,
         isPinned: mPinned,
       });
+      handlePreanalyzeArticle(createdArt, true);
       setMTitle('');
       setMTitleZh('');
       setMHookZh('');
