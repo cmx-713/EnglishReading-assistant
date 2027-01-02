@@ -32,6 +32,13 @@
     -webkit-font-smoothing: auto;
   }
 
+  .font-article-serif {
+    font-family: "Source Serif 4", Georgia, "Times New Roman", "PingFang SC", serif;
+    font-weight: 400;
+    letter-spacing: 0.004em;
+    -webkit-font-smoothing: auto;
+  }
+
   .font-mono-num {
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   }

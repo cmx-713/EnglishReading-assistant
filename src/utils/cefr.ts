@@ -1318,3 +1318,74 @@ export function splitTextWithPhrases(text: string): TextChunk[] {
 
   return chunks;
 }
+
+
+/**
+ * 常用高阶学术词高频同义替换表（用于右侧「本篇高阶词」零延迟展示同义链）
+ */
+const HIGH_FREQ_SYNONYMS: Record<string, string[]> = {
+  unprecedented: ['unparalleled', 'unmatched', 'extraordinary', 'novel'],
+  foster: ['cultivate', 'nurture', 'encourage', 'promote'],
+  erode: ['undermine', 'weaken', 'diminish', 'wear away'],
+  reclaim: ['recover', 'regain', 'restore', 'retrieve'],
+  constant: ['continuous', 'persistent', 'perpetual', 'incessant'],
+  connectivity: ['interconnection', 'linkage', 'access', 'network'],
+  illusion: ['mirage', 'delusion', 'misconception', 'fantasy'],
+  genuine: ['authentic', 'sincere', 'real', 'heartfelt'],
+  prestige: ['reputation', 'status', 'distinction', 'esteem'],
+  transform: ['convert', 'reshape', 'revolutionize', 'alter'],
+  resilient: ['adaptable', 'tough', 'flexible', 'hardy'],
+  resilience: ['adaptability', 'toughness', 'recovery', 'endurance'],
+  overwhelm: ['inundate', 'overpower', 'swamp', 'engulf'],
+  depleted: ['exhausted', 'drained', 'diminished', 'scarce'],
+  pervasive: ['widespread', 'ubiquitous', 'prevalent', 'omnipresent'],
+  substantial: ['considerable', 'significant', 'sizeable', 'major'],
+  deliberate: ['intentional', 'conscious', 'purposeful', 'calculated'],
+  superficial: ['shallow', 'surface-level', 'cursory', 'trivial'],
+  empathy: ['compassion', 'understanding', 'sympathy', 'sensitivity'],
+  durable: ['lasting', 'enduring', 'sturdy', 'long-lived'],
+  nuisance: ['annoyance', 'bother', 'inconvenience', 'burden'],
+  pioneer: ['initiate', 'spearhead', 'blaze a trail', 'introduce'],
+  relentlessly: ['persistently', 'tirelessly', 'unceasingly', 'steadily'],
+  jeopardize: ['endanger', 'threaten', 'imperil', 'compromise'],
+  autonomous: ['independent', 'self-governing', 'self-directed'],
+  accumulate: ['amass', 'gather', 'build up', 'compound'],
+  flexible: ['adaptable', 'versatile', 'elastic', 'adjustable'],
+  complementary: ['mutually reinforcing', 'harmonious', 'compatible'],
+  impervious: ['impenetrable', 'waterproof', 'resistant', 'sealed'],
+  permeable: ['porous', 'absorbent', 'penetrable', 'pervious'],
+  expel: ['discharge', 'drive out', 'eject', 'remove'],
+  nostalgia: ['longing', 'reminiscence', 'wistfulness', 'sentimentality'],
+  distinguish: ['differentiate', 'set apart', 'discern', 'identify'],
+  authentic: ['genuine', 'original', 'credible', 'true'],
+  unhurried: ['leisurely', 'relaxed', 'calm', 'measured'],
+  assumption: ['presumption', 'premise', 'belief', 'supposition'],
+  curiosity: ['inquisitiveness', 'wonder', 'interest', 'eagerness'],
+  convenience: ['ease', 'accessibility', 'comfort', 'handiness'],
+  priority: ['precedence', 'urgency', 'primary concern', 'preference'],
+  signal: ['indicate', 'convey', 'imply', 'demonstrate'],
+  fragmented: ['scattered', 'splintered', 'broken', 'disjointed'],
+  collective: ['shared', 'joint', 'communal', 'united'],
+  breakthrough: ['milestone', 'advance', 'leap', 'innovation'],
+  modest: ['humble', 'moderate', 'unassuming', 'small-scale'],
+  fiercely: ['intensely', 'keenly', 'sharply', 'strongly'],
+  nurture: ['foster', 'cultivate', 'develop', 'sustain'],
+  civic: ['public', 'communal', 'municipal', 'citizen'],
+  impressive: ['remarkable', 'striking', 'notable', 'outstanding'],
+  exhausted: ['fatigued', 'drained', 'weary', 'worn out'],
+  ultimate: ['fundamental', 'final', 'supreme', 'eventual'],
+  rapid: ['swift', 'accelerated', 'brisk', 'fast-paced'],
+  continuity: ['persistence', 'flow', 'unbroken link', 'heritage'],
+  loyalty: ['devotion', 'fidelity', 'commitment', 'allegiance'],
+  vibrant: ['lively', 'dynamic', 'energetic', 'vivid'],
+  eclectic: ['diverse', 'varied', 'wide-ranging', 'mixed'],
+  exceptional: ['extraordinary', 'outstanding', 'remarkable', 'rare'],
+  endure: ['withstand', 'persist', 'tolerate', 'last'],
+  survive: ['endure', 'outlast', 'pull through', 'persist'],
+  perspective: ['viewpoint', 'outlook', 'angle', 'standpoint'],
+};
+
+export function getSynonymsForWord(lemma: string, existing?: string[]): string[] {
+  if (existing && existing.length > 0) return existing;
+  return HIGH_FREQ_SYNONYMS[lemma.toLowerCase()] || [];
+}

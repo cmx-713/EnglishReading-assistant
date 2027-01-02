@@ -42,15 +42,13 @@ import {
   SentenceAnalysis,
 } from '../types';
 import {
-  ATTITUDE_MARKERS,
   CEFR_ORDER,
   CEFR_UNDERLINE_STYLES,
   CefrWordMeta,
   formatExamLevel,
   getExamTagForCefr,
-  LOGIC_MARKERS,
+  getSynonymsForWord,
   lookupCefrWord,
-  splitTextWithPhrases,
 } from '../utils/cefr';
 import { parseArticleFile } from '../utils/fileImporter';
 import { selectTopComplexSentences } from '../utils/complexPreanalyzer';
@@ -170,13 +168,51 @@ export const PassageReader: React.FC<Props> = ({
   onRecordQuiz,
   onRecordDifficulty,
 }) => {
-  const [highlightTopic, setHighlightTopic] = useState(false);
-  const [highlightComplex, setHighlightComplex] = useState(true);
-  const [highlightLogicAttitude, setHighlightLogicAttitude] = useState(true);
-  const [highlightPhrases, setHighlightPhrases] = useState(true);
   const cefrFilter: CefrFilter = 'B2';
   const [fontSize, setFontSize] = useState<'base' | 'lg'>('base');
   const [hoveredSentenceId, setHoveredSentenceId] = useState<string | null>(null);
+
+  // Resizable right-hand inspector rail (280px ~ 560px, persisted)
+  const [rightRailWidth, setRightRailWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('zhidu_right_rail_width_v1'));
+      if (Number.isFinite(saved) && saved >= 280 && saved <= 560) return saved;
+    } catch {
+      // Ignore
+    }
+    return 360;
+  });
+  const [isDraggingRail, setIsDraggingRail] = useState(false);
+
+  const handleStartDragRail = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = rightRailWidth;
+    setIsDraggingRail(true);
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const delta = startX - moveEvent.clientX;
+      const next = Math.min(560, Math.max(280, startWidth + delta));
+      setRightRailWidth(next);
+    };
+
+    const onMouseUp = (upEvent: MouseEvent) => {
+      const delta = startX - upEvent.clientX;
+      const finalWidth = Math.min(560, Math.max(280, startWidth + delta));
+      setRightRailWidth(finalWidth);
+      setIsDraggingRail(false);
+      try {
+        localStorage.setItem('zhidu_right_rail_width_v1', String(Math.round(finalWidth)));
+      } catch {
+        // Ignore
+      }
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  };
 
   // Adaptive difficulty scaffolding (Original <-> CET-4 B2 <-> Foundation B1)
   const [difficultyVariant, setDifficultyVariant] =
@@ -830,8 +866,6 @@ export const PassageReader: React.FC<Props> = ({
       }
 
       const lower = part.toLowerCase();
-      const isLogic = highlightLogicAttitude && LOGIC_MARKERS.has(lower);
-      const attitudeTip = highlightLogicAttitude ? ATTITUDE_MARKERS[lower] : undefined;
       const meta = lookupCefrWord(part);
       const tbMatch = textbookReady ? lookupTextbookWord(part) : null;
       const showCefr = meta && CEFR_ORDER[meta.cefr] >= minOrder;
@@ -848,10 +882,6 @@ export const PassageReader: React.FC<Props> = ({
         wordClass += 'bg-[#FEF3C7]/85 border-b border-[#D97706]/70 font-medium text-[#92400E]';
       } else if (tbMatch?.isTextbook) {
         wordClass += 'bg-[#E6F4F1]/80 border-b border-[#0F766E]/55 text-[#115E59]';
-      } else if (isLogic) {
-        wordClass += 'font-semibold text-[#872016]';
-      } else if (attitudeTip) {
-        wordClass += 'border-b border-dashed border-[#872016]/60 text-[#1A1C1A]';
       } else if (showCefr && meta) {
         wordClass += CEFR_UNDERLINE_STYLES[meta.cefr];
       }
@@ -860,15 +890,11 @@ export const PassageReader: React.FC<Props> = ({
         ? `生词本待复习词 · 跨文本重遇，点击快速核对释义`
         : tbMatch?.isTextbook
           ? `课本复现 · ${tbMatch.definition}`
-          : attitudeTip
-            ? `态度信号词：${attitudeTip}${meta ? ` | ${formatExamLevel(meta.cefr)} · ${meta.meaning}` : ''}`
-            : isLogic
-              ? '逻辑衔接词（重点关注句间转折/因果）'
-              : showCefr && meta
-                ? `${formatExamLevel(meta.cefr)} · ${meta.meaning}`
-                : tbMatch
-                  ? `词达人核心词 · ${tbMatch.definition}`
-                  : '点击在右侧查看释义与例句';
+          : showCefr && meta
+            ? `${formatExamLevel(meta.cefr)} · ${meta.meaning}`
+            : tbMatch
+              ? `词达人核心词 · ${tbMatch.definition}`
+              : '点击在右侧查看释义与例句';
 
       return (
         <span
@@ -886,52 +912,8 @@ export const PassageReader: React.FC<Props> = ({
     });
   };
 
-  const renderSentenceTokens = (sent: PassageSentence) => {
-    if (!highlightPhrases) {
-      return renderPlainTextWords(sent.text, sent, sent.id);
-    }
-
-    const chunks = splitTextWithPhrases(sent.text);
-    return chunks.map((chunk, cIdx) => {
-      if (chunk.phraseMeta) {
-        const meta = chunk.phraseMeta;
-        const isSelectedPhrase =
-          activeWord?.sentence.id === sent.id &&
-          activeWord.meta?.lemma.toLowerCase() === meta.lemma.toLowerCase();
-
-        return (
-          <span
-            key={`${sent.id}-phr-${cIdx}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setSelectedSentence(null);
-              setCopiedExample(false);
-              setActiveWord({
-                surfaceWord: chunk.text,
-                meta,
-                loading: false,
-                sentence: sent,
-              });
-            }}
-            className={`cursor-pointer rounded-[3px] px-0.5 transition-colors ${
-              isSelectedPhrase
-                ? 'bg-[#C2E9D3]/60 font-medium text-[#004E5A]'
-                : 'underline decoration-wavy decoration-[#004E5A]/70 underline-offset-[4px] hover:bg-[#F4F3F1]'
-            }`}
-            title={`短语搭配 · ${meta.lemma}：${meta.meaning}（点击右侧查看例句）`}
-          >
-            {chunk.text}
-          </span>
-        );
-      }
-
-      return (
-        <React.Fragment key={`${sent.id}-txt-${cIdx}`}>
-          {renderPlainTextWords(chunk.text, sent, `${sent.id}-c${cIdx}`)}
-        </React.Fragment>
-      );
-    });
-  };
+  const renderSentenceTokens = (sent: PassageSentence) =>
+    renderPlainTextWords(sent.text, sent, sent.id);
 
   const currentAnalysis = selectedSentence ? sentenceCache[selectedSentence.id] : null;
 
@@ -995,64 +977,35 @@ export const PassageReader: React.FC<Props> = ({
           </span>
         </div>
 
-        {/* Reading Lens Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg bg-[#EFEEEB] p-0.5 text-xs">
+        {/* Clean Font Size Controls (A- / A+) */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs text-[#8B716D]">正文字号</span>
+          <div className="inline-flex rounded-lg border border-[#E3E2E0] bg-white p-0.5 text-xs">
             <button
               type="button"
-              onClick={() => setHighlightTopic((v) => !v)}
-              className={`rounded-[6px] px-2.5 py-1 font-medium transition ${
-                highlightTopic
-                  ? 'bg-white text-[#1A1C1A] shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
+              onClick={() => setFontSize('base')}
+              className={`rounded-md px-2 py-1 font-medium transition ${
+                fontSize === 'base'
+                  ? 'bg-[#F4F3F1] text-[#872016]'
                   : 'text-[#58413E] hover:text-[#1A1C1A]'
               }`}
+              title="标准字号"
             >
-              中心句
+              A-
             </button>
             <button
               type="button"
-              onClick={() => setHighlightComplex((v) => !v)}
-              className={`rounded-[6px] px-2.5 py-1 font-medium transition ${
-                highlightComplex
-                  ? 'bg-white text-[#1A1C1A] shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
+              onClick={() => setFontSize('lg')}
+              className={`rounded-md px-2 py-1 font-medium transition ${
+                fontSize === 'lg'
+                  ? 'bg-[#F4F3F1] text-[#872016]'
                   : 'text-[#58413E] hover:text-[#1A1C1A]'
               }`}
+              title="大字号"
             >
-              长难句
-            </button>
-            <button
-              type="button"
-              onClick={() => setHighlightLogicAttitude((v) => !v)}
-              className={`rounded-[6px] px-2.5 py-1 font-medium transition ${
-                highlightLogicAttitude
-                  ? 'bg-white text-[#1A1C1A] shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
-                  : 'text-[#58413E] hover:text-[#1A1C1A]'
-              }`}
-            >
-              逻辑与态度
-            </button>
-            <button
-              type="button"
-              onClick={() => setHighlightPhrases((v) => !v)}
-              className={`rounded-[6px] px-2.5 py-1 font-medium transition ${
-                highlightPhrases
-                  ? 'bg-white text-[#004E5A] shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
-                  : 'text-[#58413E] hover:text-[#1A1C1A]'
-              }`}
-              title="墨青色细波浪线标出常用英语短语与固定搭配，点击查整个短语"
-            >
-              短语搭配
+              A+
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setFontSize((f) => (f === 'base' ? 'lg' : 'base'))}
-            className="rounded-lg border border-[#E3E2E0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#58413E] transition hover:bg-[#F4F3F1]"
-            title="切换字号"
-          >
-            {fontSize === 'base' ? 'Aa+' : 'Aa-'}
-          </button>
         </div>
       </div>
 
@@ -1113,10 +1066,14 @@ export const PassageReader: React.FC<Props> = ({
         </form>
       )}
 
-      {/* Main Split Reader Workspace */}
-      <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1.45fr)_340px]">
+      {/* Main Split Reader Workspace (Resizable Right Rail on Desktop) */}
+      <div
+        className={`flex flex-col items-start gap-6 lg:flex-row lg:gap-0 ${
+          isDraggingRail ? 'select-none' : ''
+        }`}
+      >
         {/* Left: Editorial Paper Sheet */}
-        <div className="space-y-5">
+        <div className="min-w-0 flex-1 space-y-5">
           <article className="rounded-xl border border-[#E3E2E0] bg-white px-7 py-8 sm:px-9">
             <header className="mb-6 border-b border-[#E3E2E0]/80 pb-5">
               {/* Minimal Breadcrumb, Theme Tag, Source Section & Original Link */}
@@ -1159,7 +1116,7 @@ export const PassageReader: React.FC<Props> = ({
                 </div>
               )}
 
-              <h1 className="font-english text-[26px] font-semibold leading-[1.35] tracking-tight text-[#1A1C1A] sm:text-[28px]">
+              <h1 className="font-article-serif text-[27px] font-bold leading-[1.3] tracking-tight text-[#1A1C1A] sm:text-[30px]">
                 {passage.title}
               </h1>
               {passage.titleZh && (
@@ -1345,10 +1302,10 @@ export const PassageReader: React.FC<Props> = ({
                 return (
                   <div key={para.index} className="group">
                     <p
-                      className={`font-english font-medium text-[#14181F] ${
+                      className={`font-article-serif text-[#181B20] ${
                         fontSize === 'lg'
-                          ? 'text-[19px] leading-[2.05]'
-                          : 'text-[17px] leading-[1.95]'
+                          ? 'text-[20.5px] leading-[2.02]'
+                          : 'text-[18.5px] leading-[1.92]'
                       }`}
                     >
                       {para.sentences.map((sent, sIdx) => {
@@ -1362,9 +1319,7 @@ export const PassageReader: React.FC<Props> = ({
                           sentBg = 'bg-[#C2E9D3]/70';
                         } else if (isSelected) {
                           sentBg = 'bg-[#F4F3F1]';
-                        } else if (highlightTopic && sent.isTopicSentence) {
-                          sentBg = 'bg-[#FCDBD6]/40';
-                        } else if (highlightComplex && topComplexIdSet.has(sent.id) && isHovered) {
+                        } else if (topComplexIdSet.has(sent.id) && isHovered) {
                           sentBg = 'bg-[#F4F3F1]';
                         }
 
@@ -1377,7 +1332,7 @@ export const PassageReader: React.FC<Props> = ({
                             className={`mr-1.5 inline rounded-[4px] px-0.5 py-0.5 transition-colors ${sentBg}`}
                           >
                             {renderSentenceTokens(sent)}
-                            {(isHovered || isSelected || (highlightComplex && topComplexIdSet.has(sent.id))) && (
+                            {(isHovered || isSelected || topComplexIdSet.has(sent.id)) && (
                               <span className="ml-1 inline-flex items-center gap-1 font-sans text-[11px] align-baseline">
                                 <button
                                   type="button"
@@ -1865,8 +1820,26 @@ export const PassageReader: React.FC<Props> = ({
           )}
         </div>
 
+        {/* Draggable Vertical Splitter Handle (Desktop Only) */}
+        <div
+          onMouseDown={handleStartDragRail}
+          title="左右拖拽调节右侧词汇栏宽度"
+          className="group hidden w-5 shrink-0 cursor-col-resize items-center justify-center self-stretch lg:flex"
+        >
+          <div
+            className={`h-24 w-1 rounded-full transition ${
+              isDraggingRail
+                ? 'bg-[#872016]'
+                : 'bg-[#E3E2E0] group-hover:bg-[#872016]/55'
+            }`}
+          />
+        </div>
+
         {/* Right: Quiet Editorial Inspector Rail */}
-        <aside className="space-y-4 lg:sticky lg:top-6">
+        <aside
+          style={{ ['--rail-w' as string]: `${rightRailWidth}px` }}
+          className="w-full shrink-0 space-y-4 lg:sticky lg:top-6 lg:w-[var(--rail-w)]"
+        >
           {activeWord ? (
             <section className="rounded-xl border border-[#E3E2E0] bg-white p-5">
               <div className="mb-4 flex items-start justify-between gap-2 border-b border-[#E3E2E0] pb-3.5">
@@ -2293,25 +2266,30 @@ export const PassageReader: React.FC<Props> = ({
                     const saved = isSavedWord(meta.lemma);
                     const examTag = getExamTagForCefr(meta.cefr, meta.lemma);
                     const isMasked = maskVocabMeanings && !revealedWords[meta.lemma];
+                    const cachedDetail = getCachedWordMeta(meta.lemma);
+                    const synonyms = getSynonymsForWord(
+                      meta.lemma,
+                      meta.synonyms?.length ? meta.synonyms : cachedDetail?.synonyms
+                    );
                     return (
                       <div
                         key={meta.lemma}
                         onClick={() =>
                           setActiveWord({
                             surfaceWord: meta.lemma,
-                            meta,
+                            meta: synonyms.length > 0 ? { ...meta, synonyms } : meta,
                             loading: false,
                             sentence,
                           })
                         }
-                        className="cursor-pointer py-3 first:pt-1 transition hover:bg-[#FAF9F6]"
+                        className="cursor-pointer py-3.5 first:pt-1 transition hover:bg-[#FAF9F6]"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex flex-wrap items-baseline gap-1.5">
-                            <span className="font-english text-[15px] font-semibold text-[#1A1C1A]">
+                            <span className="font-english text-[15.5px] font-semibold text-[#1A1C1A]">
                               {meta.lemma}
                             </span>
-                            <span className="text-[11px] text-[#436654]">
+                            <span className="rounded bg-[#FEF3C7]/80 px-1.5 py-0.5 text-[10.5px] font-medium text-[#92400E]">
                               {formatExamLevel(meta.cefr)}
                               {examTag ? ` · ${examTag}` : ''}
                             </span>
@@ -2363,14 +2341,31 @@ export const PassageReader: React.FC<Props> = ({
                               e.stopPropagation();
                               setRevealedWords((prev) => ({ ...prev, [meta.lemma]: true }));
                             }}
-                            className="mt-1 inline-flex items-center gap-1 rounded bg-[#F4F3F1] px-2 py-0.5 text-[11px] text-[#8B716D] transition hover:bg-[#EFEEEB] hover:text-[#872016]"
+                            className="mt-1.5 inline-flex items-center gap-1 rounded bg-[#F4F3F1] px-2 py-0.5 text-[11px] text-[#8B716D] transition hover:bg-[#EFEEEB] hover:text-[#872016]"
                           >
                             点击揭晓中文释义
                           </button>
                         ) : (
-                          <p className="mt-0.5 truncate text-xs text-[#58413E]">
-                            {meta.meaning}
-                          </p>
+                          <>
+                            <p className="mt-1 text-[12.5px] leading-relaxed text-[#58413E]">
+                              {meta.pos && (
+                                <span className="font-english mr-1 font-medium text-[#436654]">
+                                  {meta.pos}
+                                </span>
+                              )}
+                              {meta.meaning}
+                            </p>
+                            {synonyms.length > 0 && (
+                              <div className="mt-2 rounded-r-lg border-l-[3px] border-[#0F766E] bg-[#E6F4F1]/60 px-2.5 py-1.5">
+                                <div className="text-[10.5px] font-semibold text-[#0F766E]">
+                                  高频同义替换
+                                </div>
+                                <p className="font-english mt-0.5 text-[12px] leading-snug text-[#1A1C1A]">
+                                  {synonyms.join(', ')}
+                                </p>
+                              </div>
+                            )}
+                          </>
                         )}
                       </div>
                     );
