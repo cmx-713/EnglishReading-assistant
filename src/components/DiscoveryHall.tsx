@@ -3,11 +3,9 @@ import {
   ArrowRight,
   BookOpen,
   Clock,
-  FileUp,
   Flame,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Target,
   Volume2,
   Square,
@@ -51,8 +49,6 @@ export const DiscoveryHall: React.FC<Props> = ({
   learnerProfile,
   onUpdateProfile,
   onOpenArticle,
-  onJumpToImport,
-  onJumpToSingleSentence,
 }) => {
   const catalogArticles = articles ?? DISCOVERY_ARTICLES;
   const [selectedDomain, setSelectedDomain] = useState<'ALL' | ThemeDomainId>('ALL');
@@ -250,25 +246,6 @@ export const DiscoveryHall: React.FC<Props> = ({
               </>
             )}
           </div>
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onJumpToImport}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#6E1810]"
-          >
-            <FileUp className="h-3.5 w-3.5" />
-            导入课本 / PDF / 拍照
-          </button>
-          <button
-            type="button"
-            onClick={onJumpToSingleSentence}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-white px-3.5 py-2 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#F4F3F1]"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-[#872016]" />
-            单句精析
-          </button>
         </div>
       </section>
 

@@ -693,9 +693,28 @@ export const PassageReader: React.FC<Props> = ({
     }
   };
 
-  const handleLocateEvidence = (sentenceId: string) => {
-    setEvidenceSentenceId(sentenceId);
-    const el = document.getElementById(`passage-sent-${sentenceId}`);
+  const handleLocateEvidence = (sentenceId?: string, fallbackWord?: string) => {
+    const cleanId = (sentenceId || '').replace(/^\[|\]$/g, '').trim();
+    const allSents = activeParagraphs.flatMap((p) => p.sentences);
+
+    let matchedSent =
+      (cleanId ? allSents.find((s) => s.id === cleanId) : undefined) ||
+      (cleanId ? allSents.find((s) => s.id.endsWith(cleanId) || cleanId.endsWith(s.id)) : undefined);
+
+    if (!matchedSent && fallbackWord) {
+      const cleanWord = fallbackWord.trim().toLowerCase();
+      const stem = cleanWord.length >= 5 ? cleanWord.slice(0, cleanWord.length - 1) : cleanWord;
+      const exactRe = new RegExp(`\\b${cleanWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
+      const stemRe = new RegExp(`\\b${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
+      matchedSent =
+        allSents.find((s) => exactRe.test(s.text)) ||
+        allSents.find((s) => stemRe.test(s.text));
+    }
+
+    const targetId = matchedSent?.id || cleanId;
+    if (!targetId) return;
+    setEvidenceSentenceId(targetId);
+    const el = document.getElementById(`passage-sent-${targetId}`);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
@@ -2094,17 +2113,20 @@ export const PassageReader: React.FC<Props> = ({
                                   : `× 正确答案：${item.targetWord}（${item.meaning}）`}
                               </span>
                               <div className="flex items-center gap-2">
-                                {item.evidenceSentenceId && (
+                                {item.evidenceSentenceId || item.targetWord ? (
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      handleLocateEvidence(item.evidenceSentenceId!)
+                                      handleLocateEvidence(
+                                        item.evidenceSentenceId,
+                                        item.targetWord
+                                      )
                                     }
-                                    className="text-[11px] text-[#8B716D] hover:text-[#1A1C1A]"
+                                    className="text-[11px] text-[#8B716D] hover:text-[#1A1C1A] hover:underline"
                                   >
                                     定位原文
                                   </button>
-                                )}
+                                ) : null}
                                 <button
                                   type="button"
                                   onClick={() =>
