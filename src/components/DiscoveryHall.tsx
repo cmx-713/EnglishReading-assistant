@@ -31,8 +31,6 @@ interface Props {
   learnerProfile: LearnerProfile;
   onUpdateProfile: (profile: LearnerProfile) => void;
   onOpenArticle: (article: DiscoveryArticle, initialVariant?: DifficultyVariant) => void;
-  onJumpToImport: () => void;
-  onJumpToSingleSentence: () => void;
 }
 
 export const DiscoveryHall: React.FC<Props> = ({
@@ -190,7 +188,7 @@ export const DiscoveryHall: React.FC<Props> = ({
       <section className="flex flex-col justify-between gap-4 border-b border-[#E3E2E0] pb-5 lg:flex-row lg:items-center">
         <div>
           <h1 className="text-[22px] font-semibold tracking-tight text-[#1A1C1A]">
-            主题阅读导览
+            外刊阅读
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#58413E]">
             <span className="inline-flex items-center gap-1.5">

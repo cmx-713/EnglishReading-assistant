@@ -49,6 +49,7 @@ import { TutorContextPayload, TutorDrawer } from './components/TutorDrawer';
 import { SettingsModal } from './components/Modals';
 import { DiscoveryHall } from './components/DiscoveryHall';
 import { PassageReader } from './components/PassageReader';
+import { CustomReaderHub } from './components/CustomReaderHub';
 import { VocabBookPage } from './components/VocabBookDrawer';
 import { LearningRecordsPage } from './components/LearningRecordsPage';
 import { AuthModal } from './components/AuthModal';
@@ -72,6 +73,7 @@ const STORAGE_VOCAB_KEY = 'clausemind_vocab_book_v1';
 const STORAGE_RECORDS_KEY = 'clausemind_learning_records_v1';
 const STORAGE_PROFILE_KEY = 'clausemind_learner_profile_v1';
 const STORAGE_LAST_ARTICLE_KEY = 'zhidu_last_article_id_v1';
+const STORAGE_CUSTOM_PASSAGE_KEY = 'zhidu_custom_passage_v1';
 
 const DEFAULT_LEARNER_PROFILE: LearnerProfile = {
   bookTag: '大英 3',
@@ -145,9 +147,9 @@ export function App() {
   const [paragraphSentences, setParagraphSentences] = useState<ParagraphSentence[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
-  // Passage reader state (default to first non-hidden catalog article, never a teacher-deleted built-in)
+  // Catalog reading state ("外刊阅读": list <-> clean immersive reader)
   const hasUserPickedPassageRef = useRef(false);
-  const isCustomImportedPassageRef = useRef(false);
+  const [catalogReadingOpen, setCatalogReadingOpen] = useState(false);
   const [passage, setPassage] = useState<PassageAnalysis>(() => {
     const localHidden = getLocalHiddenBuiltinIds();
     const visible = DISCOVERY_ARTICLES.filter((a) => !localHidden.includes(a.id));
@@ -162,6 +164,16 @@ export function App() {
   });
   const [initialDifficultyVariant, setInitialDifficultyVariant] =
     useState<DifficultyVariant>('original');
+
+  // Self-selected companion reading state ("自选伴读": completely isolated from teacher catalog)
+  const [customPassage, setCustomPassage] = useState<PassageAnalysis | null>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_CUSTOM_PASSAGE_KEY);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
 
   // Loading & UI drawers/modals
   const [loading, setLoading] = useState(false);
@@ -184,6 +196,7 @@ export function App() {
   const [returnTarget, setReturnTarget] = useState<{
     mode: AppMode;
     label: string;
+    reopenCatalog?: boolean;
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -552,7 +565,7 @@ export function App() {
   const handleJumpToSingleMode = (
     sentence: string,
     preloaded?: SentenceAnalysis,
-    from?: { mode: AppMode; label: string }
+    from?: { mode: AppMode; label: string; reopenCatalog?: boolean }
   ) => {
     setInput(sentence);
     setParagraphSentences([]);
@@ -571,7 +584,6 @@ export function App() {
     initialVariant: DifficultyVariant = 'original'
   ) => {
     hasUserPickedPassageRef.current = true;
-    isCustomImportedPassageRef.current = false;
     try {
       localStorage.setItem(STORAGE_LAST_ARTICLE_KEY, article.id);
     } catch {
@@ -582,7 +594,33 @@ export function App() {
     setTutorContext(null);
     setMessages([]);
     recordReadingLog(article.title, article.wordCount);
-    setAppMode('passage');
+    setCatalogReadingOpen(true);
+    setAppMode('discovery');
+  };
+
+  const handleUpdateCustomPassage = (nextP: PassageAnalysis | null) => {
+    setCustomPassage(nextP);
+    setTutorContext(null);
+    setMessages([]);
+    try {
+      if (nextP) {
+        localStorage.setItem(STORAGE_CUSTOM_PASSAGE_KEY, JSON.stringify(nextP));
+        const wc = nextP.rawText.trim().split(/\s+/).filter(Boolean).length;
+        recordReadingLog(nextP.title, wc);
+      } else {
+        localStorage.removeItem(STORAGE_CUSTOM_PASSAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota issues
+    }
+  };
+
+  const handleSelectNavMode = (nextMode: AppMode) => {
+    if (nextMode === 'discovery') {
+      setCatalogReadingOpen(false);
+    }
+    setTutorContext(null);
+    setAppMode(nextMode);
   };
 
   const visibleBuiltInArticles = DISCOVERY_ARTICLES.filter(
@@ -592,9 +630,9 @@ export function App() {
     (a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned))
   );
 
-  // Keep default passage in sync with live catalog (never stay stuck on a hidden/deleted built-in article)
+  // Keep default catalog passage in sync with live catalog (never stay stuck on a hidden/deleted built-in article)
   useEffect(() => {
-    if (mergedCatalogArticles.length === 0 || isCustomImportedPassageRef.current) return;
+    if (mergedCatalogArticles.length === 0) return;
     const currentStillExists = mergedCatalogArticles.some(
       (a) =>
         (passage.id && a.id === passage.id) ||
@@ -621,8 +659,8 @@ export function App() {
     icon: React.FC<{ className?: string }>;
     badge?: number;
   }[] = [
-    { id: 'discovery', label: '主题导览', icon: Compass },
-    { id: 'passage', label: '阅读工作台', icon: BookOpenText },
+    { id: 'discovery', label: '外刊阅读', icon: Compass },
+    { id: 'passage', label: '自选伴读', icon: BookOpenText },
     { id: 'sentence', label: '长难句精析', icon: SplitSquareHorizontal },
     { id: 'vocab', label: '生词本', icon: BookMarked, badge: vocabBook.length },
     { id: 'records', label: '学习记录', icon: BarChart3 },
@@ -683,7 +721,7 @@ export function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setAppMode(item.id)}
+                onClick={() => handleSelectNavMode(item.id)}
                 className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-[13.5px] transition ${
                   active
                     ? 'border border-[#E3E2E0] bg-white font-semibold text-[#1A1C1A] shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
@@ -802,7 +840,7 @@ export function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setAppMode(item.id)}
+                onClick={() => handleSelectNavMode(item.id)}
                 className={`rounded-md px-2 py-1 text-xs font-medium ${
                   appMode === item.id
                     ? 'bg-white text-[#872016] ring-1 ring-[#E3E2E0]'
@@ -824,19 +862,47 @@ export function App() {
 
         <main className="mx-auto w-full max-w-[1140px] px-5 pt-7 sm:px-8">
           {appMode === 'discovery' ? (
-            <DiscoveryHall
-              articles={mergedCatalogArticles}
-              records={records}
-              vocabBook={vocabBook}
-              learnerProfile={learnerProfile}
-              onUpdateProfile={setLearnerProfile}
-              onOpenArticle={handleOpenDiscoveryArticle}
-              onJumpToImport={() => {
-                setInitialDifficultyVariant('original');
-                setAppMode('passage');
-              }}
-              onJumpToSingleSentence={() => setAppMode('sentence')}
-            />
+            catalogReadingOpen ? (
+              <PassageReader
+                mode="catalog"
+                passage={passage}
+                initialDifficultyVariant={initialDifficultyVariant}
+                onChangePassage={(nextP) => {
+                  setInitialDifficultyVariant('original');
+                  setPassage(nextP);
+                  setTutorContext(null);
+                  setMessages([]);
+                }}
+                config={config}
+                vocabBook={vocabBook}
+                onAddVocab={handleAddVocab}
+                onJumpToSingleMode={(sent, preloaded) =>
+                  handleJumpToSingleMode(sent, preloaded, {
+                    mode: 'discovery',
+                    reopenCatalog: true,
+                    label: `外刊阅读《${passage.title}》`,
+                  })
+                }
+                onOpenTutor={(ctx) => handleOpenTutor(ctx || null)}
+                onBackToDiscovery={() => {
+                  setCatalogReadingOpen(false);
+                  setTutorContext(null);
+                }}
+                onRecordSentence={recordSentenceAnalysis}
+                onRecordQuiz={recordQuiz}
+                onRecordDifficulty={recordDifficultyUsage}
+                onRecordReflection={recordReflection}
+              />
+            ) : (
+              <DiscoveryHall
+                articles={mergedCatalogArticles}
+                records={records}
+                vocabBook={vocabBook}
+                learnerProfile={learnerProfile}
+                onUpdateProfile={setLearnerProfile}
+                onOpenArticle={handleOpenDiscoveryArticle}
+              />
+            )
           ) : appMode === 'teacher' && userSession?.role === 'teacher' ? (
             <TeacherDashboard
               user={userSession}
@@ -981,35 +1047,34 @@ export function App() {
               </div>
             </>
           ) : appMode === 'passage' ? (
-            <PassageReader
-              passage={passage}
-              initialDifficultyVariant={initialDifficultyVariant}
-              onChangePassage={(nextP) => {
-                hasUserPickedPassageRef.current = true;
-                isCustomImportedPassageRef.current = true;
-                setInitialDifficultyVariant('original');
-                setPassage(nextP);
-                setTutorContext(null);
-                setMessages([]);
-                const wc = nextP.rawText.trim().split(/\s+/).filter(Boolean).length;
-                recordReadingLog(nextP.title, wc);
-              }}
-              config={config}
-              vocabBook={vocabBook}
-              onAddVocab={handleAddVocab}
-              onJumpToSingleMode={(sent, preloaded) =>
-                handleJumpToSingleMode(sent, preloaded, {
-                  mode: 'passage',
-                  label: `阅读工作台《${passage.title}》`,
-                })
-              }
-              onOpenTutor={(ctx) => handleOpenTutor(ctx || null)}
-              onBackToDiscovery={() => setAppMode('discovery')}
-              onRecordSentence={recordSentenceAnalysis}
-              onRecordQuiz={recordQuiz}
-              onRecordDifficulty={recordDifficultyUsage}
-              onRecordReflection={recordReflection}
-            />
+            customPassage ? (
+              <PassageReader
+                mode="custom"
+                passage={customPassage}
+                initialDifficultyVariant="original"
+                onChangePassage={(nextP) => handleUpdateCustomPassage(nextP)}
+                onClearCustom={() => handleUpdateCustomPassage(null)}
+                config={config}
+                vocabBook={vocabBook}
+                onAddVocab={handleAddVocab}
+                onJumpToSingleMode={(sent, preloaded) =>
+                  handleJumpToSingleMode(sent, preloaded, {
+                    mode: 'passage',
+                    label: `自选伴读《${customPassage.title}》`,
+                  })
+                }
+                onOpenTutor={(ctx) => handleOpenTutor(ctx || null)}
+                onRecordSentence={recordSentenceAnalysis}
+                onRecordQuiz={recordQuiz}
+                onRecordDifficulty={recordDifficultyUsage}
+                onRecordReflection={recordReflection}
+              />
+            ) : (
+              <CustomReaderHub
+                config={config}
+                onImported={(nextP) => handleUpdateCustomPassage(nextP)}
+              />
+            )
           ) : appMode === 'vocab' ? (
             <VocabBookPage
               items={vocabBook}
@@ -1028,13 +1093,23 @@ export function App() {
             <LearningRecordsPage
               records={records}
               vocabBook={vocabBook}
-              availablePassageTitles={mergedCatalogArticles.map((a) => a.title)}
+              availablePassageTitles={[
+                ...mergedCatalogArticles.map((a) => a.title),
+                ...(customPassage ? [customPassage.title] : []),
+              ]}
               onOpenPassageByTitle={(title, variant = 'original') => {
                 const found = mergedCatalogArticles.find(
                   (a) => a.title.trim().toLowerCase() === title.trim().toLowerCase()
                 );
                 if (found) {
                   handleOpenDiscoveryArticle(found, variant);
+                  return;
+                }
+                if (
+                  customPassage &&
+                  customPassage.title.trim().toLowerCase() === title.trim().toLowerCase()
+                ) {
+                  setAppMode('passage');
                 }
               }}
               onJumpToVocab={() => setAppMode('vocab')}
@@ -1059,6 +1134,9 @@ export function App() {
         <button
           type="button"
           onClick={() => {
+            if (returnTarget.reopenCatalog) {
+              setCatalogReadingOpen(true);
+            }
             setAppMode(returnTarget.mode);
             setReturnTarget(null);
           }}
@@ -1074,7 +1152,12 @@ export function App() {
         open={tutorOpen}
         onClose={() => setTutorOpen(false)}
         analysis={analysis}
-        customContext={appMode === 'passage' ? tutorContext : null}
+        customContext={
+          (appMode === 'discovery' && catalogReadingOpen) ||
+          (appMode === 'passage' && Boolean(customPassage))
+            ? tutorContext
+            : null
+        }
         config={config}
         messages={messages}
         onAddMessage={(msg) => setMessages((prev) => [...prev, msg])}

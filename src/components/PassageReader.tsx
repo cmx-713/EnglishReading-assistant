@@ -85,6 +85,8 @@ import { TutorContextPayload } from './TutorDrawer';
 
 interface Props {
   passage: PassageAnalysis;
+  mode?: 'catalog' | 'custom';
+  onClearCustom?: () => void;
   initialDifficultyVariant?: DifficultyVariant;
   onChangePassage: (p: PassageAnalysis) => void;
   config: ModelConfig;
@@ -169,6 +171,8 @@ interface ActiveWordState {
 
 export const PassageReader: React.FC<Props> = ({
   passage,
+  mode = 'catalog',
+  onClearCustom,
   initialDifficultyVariant = 'original',
   onChangePassage,
   config,
@@ -1104,64 +1108,76 @@ export const PassageReader: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
-      {/* Editorial Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E2E0] pb-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".txt,.md,.markdown,.docx,.pdf,image/*"
-            onChange={handleFileImport}
-            className="hidden"
-          />
-          <input
-            ref={imageInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            onChange={handleImageImport}
-            className="hidden"
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={importing || ocrImporting}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#6E1810] disabled:opacity-50"
-          >
-            {importing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <FileUp className="h-3.5 w-3.5" />
-            )}
-            导入文章
-          </button>
-          <button
-            type="button"
-            onClick={() => imageInputRef.current?.click()}
-            disabled={importing || ocrImporting}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-white px-3 py-2 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#F4F3F1] disabled:opacity-50"
-            title="支持上传单张或多张文章/试卷照片自动识图"
-          >
-            {ocrImporting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#872016]" />
-            ) : (
-              <ImagePlus className="h-3.5 w-3.5 text-[#58413E]" />
-            )}
-            {ocrImporting ? '识图中...' : '导入图片'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setPasteOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-white px-3 py-2 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#F4F3F1]"
-          >
-            <ClipboardPaste className="h-3.5 w-3.5 text-[#58413E]" />
-            粘贴文本
-          </button>
-          <span className="font-mono-num hidden text-[11px] text-[#8B716D] 2xl:inline">
-            .txt · .md · .docx · .pdf · 图片
-          </span>
+      {/* Editorial Top Toolbar (Shown ONLY in Custom Self-Selected Reading Mode) */}
+      {mode === 'custom' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E2E0] pb-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".txt,.md,.markdown,.docx,.pdf,image/*"
+              onChange={handleFileImport}
+              className="hidden"
+            />
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handleImageImport}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={importing || ocrImporting}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#6E1810] disabled:opacity-50"
+            >
+              {importing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileUp className="h-3.5 w-3.5" />
+              )}
+              换一篇文档
+            </button>
+            <button
+              type="button"
+              onClick={() => imageInputRef.current?.click()}
+              disabled={importing || ocrImporting}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-white px-3 py-2 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#F4F3F1] disabled:opacity-50"
+              title="支持上传单张或多张文章/试卷照片自动识图"
+            >
+              {ocrImporting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#872016]" />
+              ) : (
+                <ImagePlus className="h-3.5 w-3.5 text-[#58413E]" />
+              )}
+              {ocrImporting ? '识图中...' : '导入图片'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPasteOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-white px-3 py-2 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#F4F3F1]"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5 text-[#58413E]" />
+              粘贴新文本
+            </button>
+            <span className="font-mono-num hidden text-[11px] text-[#8B716D] 2xl:inline">
+              .txt · .md · .docx · .pdf · 图片
+            </span>
+          </div>
+
+          {onClearCustom && (
+            <button
+              type="button"
+              onClick={onClearCustom}
+              className="text-xs text-[#8B716D] transition hover:text-[#872016]"
+            >
+              返回导入引导页
+            </button>
+          )}
         </div>
-      </div>
+      )}
 
       {importError && (
         <div className="rounded-xl border border-[#872016]/30 bg-[#FCDBD6]/50 px-4 py-2.5 text-xs text-[#872016]">
@@ -1222,7 +1238,9 @@ export const PassageReader: React.FC<Props> = ({
 
       {/* Main Split Reader Workspace (Independent Scrollable Panes + Resizable Right Rail on Desktop) */}
       <div
-        className={`flex flex-col items-start gap-6 lg:h-[calc(100vh-146px)] lg:flex-row lg:items-stretch lg:gap-0 lg:overflow-hidden ${
+        className={`flex flex-col items-start gap-6 ${
+          mode === 'catalog' ? 'lg:h-[calc(100vh-84px)]' : 'lg:h-[calc(100vh-146px)]'
+        } lg:flex-row lg:items-stretch lg:gap-0 lg:overflow-hidden ${
           isDraggingRail ? 'select-none' : ''
         }`}
       >
@@ -1295,7 +1313,7 @@ export const PassageReader: React.FC<Props> = ({
                         className="inline-flex items-center gap-1 rounded-full bg-[#F4F3F1] px-2.5 py-1 text-[11px] font-medium text-[#58413E] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A]"
                       >
                         <Compass className="h-3 w-3 text-[#872016]" />
-                        返回主题导览
+                        返回外刊列表
                       </button>
                     )}
                     {passage.themeDomain && (
