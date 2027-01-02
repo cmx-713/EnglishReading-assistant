@@ -1620,9 +1620,9 @@ export const PassageReader: React.FC<Props> = ({
             </div>
           </article>
 
-          {/* Expandable Quiz & Cloze Card */}
+          {/* Expandable Quiz, Cloze & Micro-Reflection Card */}
           {quizOpen && (
-            <section className="rounded-xl border border-[#E3E2E0] bg-white p-6">
+            <section className="preserve-sans rounded-xl border border-[#E3E2E0] bg-white p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E2E0] pb-3">
                 <div className="flex items-center gap-5">
                   <button
@@ -2562,7 +2562,7 @@ export const PassageReader: React.FC<Props> = ({
             </section>
           ) : (
             /* Editorial Clean High-Level Vocabulary List (With Anti-Passive Mask Self-Test) */
-            <section className="rounded-xl border border-[#E3E2E0] bg-white p-5">
+            <section className="preserve-sans rounded-xl border border-[#E3E2E0] bg-white p-5">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <BookOpen className="h-4 w-4 text-[#436654]" />

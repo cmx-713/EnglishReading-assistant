@@ -26,9 +26,8 @@
   }
 
   .font-english {
-    font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
-    font-weight: 500;
-    letter-spacing: -0.005em;
+    font-family: "Source Serif 4", Georgia, "Times New Roman", "PingFang SC", serif;
+    letter-spacing: 0.004em;
     -webkit-font-smoothing: auto;
   }
 
@@ -37,6 +36,13 @@
     font-weight: 400;
     letter-spacing: 0.004em;
     -webkit-font-smoothing: auto;
+  }
+
+  /* 保留阅读工作台“本篇高阶词 / 读后自测 / 读后微思辨”原有的清爽无衬线英文字体 */
+  .preserve-sans .font-english {
+    font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+    font-weight: 500;
+    letter-spacing: -0.005em;
   }
 
   .font-mono-num {
