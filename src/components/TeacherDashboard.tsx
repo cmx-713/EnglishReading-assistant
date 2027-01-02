@@ -243,6 +243,20 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
     }
   };
 
+  const handleDeleteArticle = async (art: CloudArticleRow) => {
+    setStatusMsg(null);
+    try {
+      if (!supabase) throw new Error('未连接 Supabase');
+      const { error } = await supabase.from('articles').delete().eq('id', art.id);
+      if (error) throw new Error(error.message);
+      await loadAdminArticles();
+      onArticlesUpdated();
+      setStatusMsg(`✓ 已彻底删除《${art.title}》`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : '删除文章失败');
+    }
+  };
+
   const handleStartEditArticle = (art: CloudArticleRow) => {
     setEditingArticleId(art.id);
     setEditTitleZh(art.title_zh || '');
@@ -753,6 +767,15 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                           <XCircle className="h-3.5 w-3.5" />
                           驳回
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteArticle(art)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E3E2E0] bg-white px-2.5 py-1.5 text-xs text-[#8B716D] hover:border-[#872016]/40 hover:text-[#872016]"
+                          title="从数据库彻底删除此篇"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          删除
+                        </button>
                       </div>
                     </div>
 
@@ -887,6 +910,15 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                         className="rounded-md border border-[#E3E2E0] px-2.5 py-1 text-[11px] text-[#8B716D] hover:text-[#872016]"
                       >
                         下架回草稿
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteArticle(art)}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E3E2E0] px-2 py-1 text-[11px] text-[#8B716D] hover:border-[#872016]/40 hover:text-[#872016]"
+                        title="彻底删除此篇"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        删除
                       </button>
                     </div>
                     {editingArticleId === art.id && (

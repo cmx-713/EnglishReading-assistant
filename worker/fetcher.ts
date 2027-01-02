@@ -182,7 +182,7 @@ async function fetchGuardianArticles(apiKey?: string): Promise<RawFetchedArticle
           grouped.push(sents.slice(i, i + 4).join(' '));
         }
         const rawText = trimToTeachingLength(grouped.join('\n\n'), 10);
-        if (rawText.split(/\s+/).length < 220) continue;
+        if (rawText.split(/\s+/).length < 320) continue;
 
         picked.push({
           id: slugId('gdn', item.webTitle),
@@ -226,7 +226,7 @@ async function fetchConversationArticles(): Promise<RawFetchedArticle[]> {
       if (paras.length < 3) continue;
 
       const rawText = trimToTeachingLength(paras.join('\n\n'), 10);
-      if (rawText.split(/\s+/).length < 160) continue;
+      if (rawText.split(/\s+/).length < 320) continue;
 
       results.push({
         id: slugId('conv', title),
@@ -289,7 +289,7 @@ async function fetchScienceDailyArticles(): Promise<RawFetchedArticle[]> {
         // Keep RSS description fallback
       }
 
-      if (fullText.split(/\s+/).length < 60) continue;
+      if (fullText.split(/\s+/).length < 320) continue;
       results.push({
         id: slugId('sci', title),
         title,
@@ -337,8 +337,8 @@ async function fetchChinaDailyArticles(): Promise<RawFetchedArticle[]> {
           .filter((p) => p.length > 50);
         if (!title || paras.length < 3) continue;
 
-        const rawText = trimToTeachingLength(paras.join('\n\n'), 4);
-        if (rawText.split(/\s+/).length < 140) continue;
+        const rawText = trimToTeachingLength(paras.join('\n\n'), 10);
+        if (rawText.split(/\s+/).length < 320) continue;
 
         results.push({
           id: slugId('cd', title),
@@ -501,15 +501,15 @@ async function fetchSixthToneArticles(): Promise<RawFetchedArticle[]> {
                 !/copyright|all rights reserved|editor:|contributions:|sixth tone/i.test(p)
             );
           if (paras.length >= 3) {
-            fullText = paras.slice(0, 6).join('\n\n');
+            fullText = paras.slice(0, 12).join('\n\n');
           }
         }
       } catch {
         // Fallback to description
       }
 
-      const rawText = trimToTeachingLength(fullText, 4);
-      if (rawText.split(/\s+/).length < 120) continue;
+      const rawText = trimToTeachingLength(fullText, 10);
+      if (rawText.split(/\s+/).length < 320) continue;
 
       results.push({
         id: slugId('st', title),
