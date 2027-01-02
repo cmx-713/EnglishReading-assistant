@@ -79,6 +79,8 @@ import {
   translateParagraph,
 } from '../services/analyzer';
 
+import { TutorContextPayload } from './TutorDrawer';
+
 interface Props {
   passage: PassageAnalysis;
   initialDifficultyVariant?: DifficultyVariant;
@@ -87,7 +89,7 @@ interface Props {
   vocabBook: SavedVocabEntry[];
   onAddVocab: (entry: Omit<SavedVocabEntry, 'id' | 'addedAt'>) => void;
   onJumpToSingleMode: (sentence: string, preloaded?: SentenceAnalysis) => void;
-  onOpenTutor: () => void;
+  onOpenTutor: (ctx?: TutorContextPayload) => void;
   onBackToDiscovery?: () => void;
   onRecordSentence?: (analysis: SentenceAnalysis) => void;
   onRecordQuiz?: (item: {
@@ -917,9 +919,65 @@ export const PassageReader: React.FC<Props> = ({
 
   const currentAnalysis = selectedSentence ? sentenceCache[selectedSentence.id] : null;
 
+  const buildSentenceTutorContext = (
+    sent: PassageSentence,
+    focusWord?: string
+  ): TutorContextPayload => ({
+    label: focusWord
+      ? `当前讨论句 · 关注词「${focusWord}」`
+      : `当前讨论句 · 《${passage.titleZh || passage.title}》`,
+    sentence: sent.text,
+    displayText: sent.text,
+    summary: `选自文章《${passage.title}》${passage.titleZh ? `（${passage.titleZh}）` : ''}。${
+      passage.hookZh || passage.summaryZh || ''
+    }`,
+    quickQuestions: focusWord
+      ? [
+          `「${focusWord}」在这句话里怎么理解和翻译？`,
+          '这句话的主干和修饰结构怎么划分？',
+          '帮我把这句话翻译成地道流畅的中文',
+        ]
+      : [
+          '这句话的主干和从句结构怎么划分？',
+          '句中哪个词或短语最容易理解错？',
+          '帮我把这句话翻译成地道流畅的中文',
+        ],
+  });
+
+  const buildPassageTutorContext = (): TutorContextPayload => {
+    const excerpt = activeParagraphs
+      .slice(0, 4)
+      .map((p) => p.sentences.map((s) => s.text).join(' '))
+      .join('\n')
+      .slice(0, 1200);
+    return {
+      label: `当前讨论文章 · 《${passage.titleZh || passage.title}》`,
+      sentence: `Article Title: ${passage.title}\n\n${excerpt}`,
+      displayText: `${passage.title}${passage.titleZh ? ` — ${passage.titleZh}` : ''}`,
+      summary: passage.hookZh || passage.summaryZh || passage.titleZh || passage.title,
+      quickQuestions: [
+        '用简洁中文概括这篇文章的核心观点与论证脉络',
+        '这篇文章的标题或开头有什么深层含义？',
+        '梳理本文最值得积累的 3 个高分表达及用法',
+      ],
+    };
+  };
+
+  const handleOpenContextualTutor = () => {
+    if (selectedSentence) {
+      onOpenTutor(buildSentenceTutorContext(selectedSentence));
+      return;
+    }
+    if (activeWord) {
+      onOpenTutor(buildSentenceTutorContext(activeWord.sentence, activeWord.surfaceWord));
+      return;
+    }
+    onOpenTutor(buildPassageTutorContext());
+  };
+
   return (
     <div className="space-y-5">
-      {/* Editorial Top Toolbar (No Heavy Box Wrapper, Matching clause_2) */}
+      {/* Editorial Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E2E0] pb-4">
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -975,37 +1033,6 @@ export const PassageReader: React.FC<Props> = ({
           <span className="font-mono-num hidden text-[11px] text-[#8B716D] 2xl:inline">
             .txt · .md · .docx · .pdf · 图片
           </span>
-        </div>
-
-        {/* Clean Font Size Controls (A- / A+) */}
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs text-[#8B716D]">正文字号</span>
-          <div className="inline-flex rounded-lg border border-[#E3E2E0] bg-white p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setFontSize('base')}
-              className={`rounded-md px-2 py-1 font-medium transition ${
-                fontSize === 'base'
-                  ? 'bg-[#F4F3F1] text-[#872016]'
-                  : 'text-[#58413E] hover:text-[#1A1C1A]'
-              }`}
-              title="标准字号"
-            >
-              A-
-            </button>
-            <button
-              type="button"
-              onClick={() => setFontSize('lg')}
-              className={`rounded-md px-2 py-1 font-medium transition ${
-                fontSize === 'lg'
-                  ? 'bg-[#F4F3F1] text-[#872016]'
-                  : 'text-[#58413E] hover:text-[#1A1C1A]'
-              }`}
-              title="大字号"
-            >
-              A+
-            </button>
-          </div>
         </div>
       </div>
 
@@ -1066,14 +1093,14 @@ export const PassageReader: React.FC<Props> = ({
         </form>
       )}
 
-      {/* Main Split Reader Workspace (Resizable Right Rail on Desktop) */}
+      {/* Main Split Reader Workspace (Independent Scrollable Panes + Resizable Right Rail on Desktop) */}
       <div
-        className={`flex flex-col items-start gap-6 lg:flex-row lg:gap-0 ${
+        className={`flex flex-col items-start gap-6 lg:h-[calc(100vh-146px)] lg:flex-row lg:items-stretch lg:gap-0 lg:overflow-hidden ${
           isDraggingRail ? 'select-none' : ''
         }`}
       >
-        {/* Left: Editorial Paper Sheet */}
-        <div className="min-w-0 flex-1 space-y-5">
+        {/* Left: Independent Scrollable Editorial Paper Sheet */}
+        <div className="min-w-0 flex-1 space-y-5 lg:h-full lg:overflow-y-auto lg:pr-2">
           <article className="rounded-xl border border-[#E3E2E0] bg-white px-7 py-8 sm:px-9">
             <header className="mb-6 border-b border-[#E3E2E0]/80 pb-5">
               {/* Minimal Breadcrumb, Theme Tag, Source Section & Original Link */}
@@ -1224,6 +1251,35 @@ export const PassageReader: React.FC<Props> = ({
                     <option value={1.0}>1.0x</option>
                     <option value={0.8}>0.8x</option>
                   </select>
+                  <div
+                    className="ml-1 inline-flex items-center rounded-lg border border-[#E3E2E0] bg-white p-0.5 text-[11.5px]"
+                    title="调整正文字号"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setFontSize('base')}
+                      className={`rounded-md px-1.5 py-0.5 font-medium transition ${
+                        fontSize === 'base'
+                          ? 'bg-[#F4F3F1] text-[#872016]'
+                          : 'text-[#58413E] hover:text-[#1A1C1A]'
+                      }`}
+                      title="标准字号"
+                    >
+                      A-
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFontSize('lg')}
+                      className={`rounded-md px-1.5 py-0.5 font-medium transition ${
+                        fontSize === 'lg'
+                          ? 'bg-[#F4F3F1] text-[#872016]'
+                          : 'text-[#58413E] hover:text-[#1A1C1A]'
+                      }`}
+                      title="大字号"
+                    >
+                      A+
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1345,6 +1401,19 @@ export const PassageReader: React.FC<Props> = ({
                                 >
                                   拆解此句
                                 </button>
+                                {(isHovered || isSelected) && (
+                                  <>
+                                    <span className="text-[#E3E2E0]">·</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenTutor(buildSentenceTutorContext(sent))}
+                                      className="text-[#436654] transition hover:text-[#0F766E] hover:underline"
+                                      title="直接针对本句向 AI 助教提问"
+                                    >
+                                      问助教
+                                    </button>
+                                  </>
+                                )}
                                 {isLastInPara && (
                                   <>
                                     <span className="text-[#E3E2E0]">·</span>
@@ -1835,10 +1904,10 @@ export const PassageReader: React.FC<Props> = ({
           />
         </div>
 
-        {/* Right: Quiet Editorial Inspector Rail */}
+        {/* Right: Independent Scrollable Quiet Editorial Inspector Rail */}
         <aside
           style={{ ['--rail-w' as string]: `${rightRailWidth}px` }}
-          className="w-full shrink-0 space-y-4 lg:sticky lg:top-6 lg:w-[var(--rail-w)]"
+          className="w-full shrink-0 space-y-4 lg:h-full lg:w-[var(--rail-w)] lg:overflow-y-auto lg:pl-1"
         >
           {activeWord ? (
             <section className="rounded-xl border border-[#E3E2E0] bg-white p-5">
@@ -2261,7 +2330,7 @@ export const PassageReader: React.FC<Props> = ({
                   当前筛选等级下暂无已收录高阶词，可点击文中任意单词查词。
                 </p>
               ) : (
-                <div className="max-h-[430px] divide-y divide-[#E3E2E0]/80 overflow-y-auto pr-1">
+                <div className="divide-y divide-[#E3E2E0]/80 pr-1">
                   {passageCefrWords.map(({ meta, sentence }) => {
                     const saved = isSavedWord(meta.lemma);
                     const examTag = getExamTagForCefr(meta.cefr, meta.lemma);
@@ -2378,12 +2447,16 @@ export const PassageReader: React.FC<Props> = ({
           {/* Integrated Quiet Tutor Entry */}
           <button
             type="button"
-            onClick={onOpenTutor}
+            onClick={handleOpenContextualTutor}
             className="flex w-full items-center justify-between rounded-xl border border-[#E3E2E0] bg-[#F4F3F1] px-4 py-3 text-xs font-medium text-[#58413E] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A]"
           >
             <span className="inline-flex items-center gap-2">
               <MessageSquareText className="h-4 w-4 text-[#872016]" />
-              对文章或语法有疑问？向助教提问
+              {selectedSentence
+                ? '对当前拆解句有疑问？向助教提问'
+                : activeWord
+                  ? `对「${activeWord.surfaceWord}」所在句有疑问？向助教提问`
+                  : '对本篇文章或语法有疑问？向助教提问'}
             </span>
             <ArrowRight className="h-3.5 w-3.5 text-[#8B716D]" />
           </button>

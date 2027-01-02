@@ -43,7 +43,7 @@ import {
 import { SyntaxTreePanel } from './components/SyntaxTreePanel';
 import { ViewMode } from './components/InteractiveSentenceBar';
 import { RightPanel } from './components/RightPanel';
-import { TutorDrawer } from './components/TutorDrawer';
+import { TutorContextPayload, TutorDrawer } from './components/TutorDrawer';
 import { SettingsModal } from './components/Modals';
 import { DiscoveryHall } from './components/DiscoveryHall';
 import { PassageReader } from './components/PassageReader';
@@ -154,6 +154,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
+  const [tutorContext, setTutorContext] = useState<TutorContextPayload | null>(null);
   const [userSession, setUserSession] = useState<UserSessionProfile | null>(null);
   const [cloudArticles, setCloudArticles] = useState<DiscoveryArticle[]>([]);
   const [hiddenBuiltinIds, setHiddenBuiltinIds] = useState<string[]>(() =>
@@ -170,6 +171,21 @@ export function App() {
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleOpenTutor = (ctx?: TutorContextPayload | null) => {
+    if (ctx) {
+      if (tutorContext?.sentence !== ctx.sentence) {
+        setMessages([]);
+      }
+      setTutorContext(ctx);
+    } else {
+      if (tutorContext !== null) {
+        setTutorContext(null);
+        setMessages([]);
+      }
+    }
+    setTutorOpen(true);
+  };
 
   const refreshCloudArticles = () => {
     fetchPublishedCloudArticles().then((list) => {
@@ -472,6 +488,8 @@ export function App() {
   ) => {
     setPassage(article.passage);
     setInitialDifficultyVariant(initialVariant);
+    setTutorContext(null);
+    setMessages([]);
     setAppMode('passage');
   };
 
@@ -840,7 +858,7 @@ export function App() {
                   config={config}
                   vocabBook={vocabBook}
                   onAddVocab={handleAddVocab}
-                  onOpenTutor={() => setTutorOpen(true)}
+                  onOpenTutor={() => handleOpenTutor(null)}
                   onRecordImitation={recordImitation}
                 />
               </div>
@@ -852,6 +870,8 @@ export function App() {
               onChangePassage={(nextP) => {
                 setInitialDifficultyVariant('original');
                 setPassage(nextP);
+                setTutorContext(null);
+                setMessages([]);
               }}
               config={config}
               vocabBook={vocabBook}
@@ -862,7 +882,7 @@ export function App() {
                   label: `阅读工作台《${passage.title}》`,
                 })
               }
-              onOpenTutor={() => setTutorOpen(true)}
+              onOpenTutor={(ctx) => handleOpenTutor(ctx || null)}
               onBackToDiscovery={() => setAppMode('discovery')}
               onRecordSentence={recordSentenceAnalysis}
               onRecordQuiz={recordQuiz}
@@ -922,6 +942,7 @@ export function App() {
         open={tutorOpen}
         onClose={() => setTutorOpen(false)}
         analysis={analysis}
+        customContext={appMode === 'passage' ? tutorContext : null}
         config={config}
         messages={messages}
         onAddMessage={(msg) => setMessages((prev) => [...prev, msg])}

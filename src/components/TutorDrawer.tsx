@@ -13,10 +13,19 @@ import {
 import { ChatMessage, ModelConfig, SentenceAnalysis } from '../types';
 import { askTutor } from '../services/analyzer';
 
+export interface TutorContextPayload {
+  label: string;
+  sentence: string;
+  displayText?: string;
+  summary?: string;
+  quickQuestions?: string[];
+}
+
 interface Props {
   open: boolean;
   onClose: () => void;
   analysis: SentenceAnalysis;
+  customContext?: TutorContextPayload | null;
   config: ModelConfig;
   messages: ChatMessage[];
   onAddMessage: (msg: ChatMessage) => void;
@@ -197,6 +206,7 @@ export const TutorDrawer: React.FC<Props> = ({
   open,
   onClose,
   analysis,
+  customContext,
   config,
   messages,
   onAddMessage,
@@ -250,6 +260,29 @@ export const TutorDrawer: React.FC<Props> = ({
 
   if (!open) return null;
 
+  const effectiveAnalysis: SentenceAnalysis = customContext
+    ? {
+        ...analysis,
+        sentence: customContext.sentence,
+        difficultyReason: customContext.summary || '当前阅读文章语境',
+        translation: {
+          smooth: customContext.summary || '',
+          literal: '',
+        },
+        quickQuestions:
+          customContext.quickQuestions && customContext.quickQuestions.length > 0
+            ? customContext.quickQuestions
+            : [
+                '这句话的主干和修饰结构怎么划分？',
+                '句中关键词在当前语境下怎么理解？',
+                '如何把这段话翻译得更自然地道？',
+              ],
+      }
+    : analysis;
+
+  const contextLabel = customContext?.label || '当前讨论句';
+  const contextDisplay = customContext?.displayText || effectiveAnalysis.sentence;
+
   const sendQuestion = async (questionText: string) => {
     const q = questionText.trim();
     if (!q || loading) return;
@@ -265,8 +298,8 @@ export const TutorDrawer: React.FC<Props> = ({
     try {
       const reply = await askTutor(
         q,
-        analysis,
-        '',
+        effectiveAnalysis,
+        customContext?.label || '',
         messages.map((m) => ({ role: m.role, content: m.content })),
         config
       );
@@ -289,10 +322,10 @@ export const TutorDrawer: React.FC<Props> = ({
   const isWide = width >= 580;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#1A1C1A]/20 backdrop-blur-[1px]">
+    <div className="pointer-events-none fixed inset-0 z-50 flex justify-end">
       <div
         style={{ width: `min(100vw, ${width}px)` }}
-        className="relative flex h-full flex-col border-l border-[#E3E2E0] bg-white shadow-xl"
+        className="pointer-events-auto relative flex h-full flex-col border-l border-[#E3E2E0] bg-white shadow-[-8px_0_28px_rgba(26,28,26,0.12)]"
       >
         {/* Left Edge Resize Handle */}
         <div
@@ -353,9 +386,9 @@ export const TutorDrawer: React.FC<Props> = ({
 
         {/* Context Banner */}
         <div className="border-b border-[#E3E2E0] bg-[#F4F3F1] px-5 py-3">
-          <div className="mb-1 text-[11px] font-medium text-[#8B716D]">当前讨论句</div>
-          <p className="font-english line-clamp-2 text-xs leading-relaxed text-[#58413E]">
-            “{analysis.sentence}”
+          <div className="mb-1 text-[11px] font-medium text-[#8B716D]">{contextLabel}</div>
+          <p className="font-english line-clamp-3 text-xs leading-relaxed text-[#58413E]">
+            “{contextDisplay}”
           </p>
         </div>
 
@@ -364,10 +397,10 @@ export const TutorDrawer: React.FC<Props> = ({
           {messages.length === 0 ? (
             <div className="space-y-3">
               <p className="text-xs text-[#8B716D]">
-                对当前句子的语法、词义或翻译有疑问？可以点选下方高频问题，或直接提问：
+                对当前内容的语法、词义或翻译有疑问？可以点选下方高频问题，或直接提问：
               </p>
               <div className="flex flex-col gap-2">
-                {analysis.quickQuestions.map((q, idx) => (
+                {effectiveAnalysis.quickQuestions.map((q, idx) => (
                   <button
                     key={idx}
                     type="button"
@@ -418,7 +451,7 @@ export const TutorDrawer: React.FC<Props> = ({
                 <div className="border-t border-[#E3E2E0]/80 pt-3">
                   <div className="mb-2 text-[11px] text-[#8B716D]">继续追问</div>
                   <div className="flex flex-wrap gap-1.5">
-                    {analysis.quickQuestions.slice(0, 2).map((q, idx) => (
+                    {effectiveAnalysis.quickQuestions.slice(0, 2).map((q, idx) => (
                       <button
                         key={idx}
                         type="button"
