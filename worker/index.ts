@@ -3,6 +3,7 @@ import {
   buildAdaptDifficultyPrompt,
   buildImitationPrompt,
   buildPassageAnalysisPrompt,
+  buildReflectionPrompt,
   buildTutorPrompt,
   SERVER_PROMPTS,
 } from './prompts';
@@ -338,6 +339,26 @@ function buildMessagesForAction(body: AiRequestBody):
         jsonMode: true,
         useVision: false,
         temperature: 0.3,
+      };
+    }
+
+    case 'reflection': {
+      const title = safeStr(body.text, 300);
+      const promptZh = safeStr(body.question, 400);
+      const studentSentence = safeStr(body.studentSentence, 1000);
+      const keyExpressions = safeStr(body.pattern, 400);
+      if (!studentSentence) return { error: '缺少学生读后微思辨内容' };
+      return {
+        messages: [
+          {
+            role: 'system',
+            content: buildReflectionPrompt(title || '外刊阅读', promptZh || '读后思考', keyExpressions),
+          },
+          { role: 'user', content: `我的读后观点：${studentSentence}` },
+        ],
+        jsonMode: true,
+        useVision: false,
+        temperature: 0.35,
       };
     }
 

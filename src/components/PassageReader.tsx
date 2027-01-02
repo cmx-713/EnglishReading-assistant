@@ -38,6 +38,7 @@ import {
   PassageParagraph,
   PassageQuizQuestion,
   PassageSentence,
+  ReflectionFeedback,
   SavedVocabEntry,
   SentenceAnalysis,
 } from '../types';
@@ -71,6 +72,7 @@ import {
   adaptPassageDifficulty,
   analyzePassage,
   analyzeSentenceQuick,
+  evaluateReflection,
   extractTextFromImage,
   generatePassageCloze,
   generatePassageQuiz,
@@ -102,6 +104,12 @@ interface Props {
     passageTitle: string;
     variant: DifficultyVariant;
   }) => void;
+  onRecordReflection?: (item: {
+    passageTitle: string;
+    promptZh: string;
+    studentResponse: string;
+    feedback: ReflectionFeedback;
+  }) => void;
 }
 
 type CefrFilter = 'OFF' | 'B1' | 'B2' | 'C1' | 'C2';
@@ -110,13 +118,15 @@ const QUIZ_STATE_STORAGE_KEY = 'clausemind_passage_quiz_state_v1';
 
 interface SavedPassageQuizState {
   quizOpen: boolean;
-  quizTab: 'reading' | 'cloze';
+  quizTab: 'reading' | 'cloze' | 'reflect';
   quizList: PassageQuizQuestion[];
   selectedAnswers: Record<string, number>;
   quizSubmitted: boolean;
   clozeList: PassageClozeQuestion[];
   clozeAnswers: Record<string, string>;
   clozeSubmitted: boolean;
+  reflectionText?: string;
+  reflectionFeedback?: ReflectionFeedback | null;
 }
 
 function getQuizStorageKey(p: PassageAnalysis): string {
@@ -169,6 +179,7 @@ export const PassageReader: React.FC<Props> = ({
   onRecordSentence,
   onRecordQuiz,
   onRecordDifficulty,
+  onRecordReflection,
 }) => {
   const cefrFilter: CefrFilter = 'B2';
   const [fontSize, setFontSize] = useState<'base' | 'lg'>('base');
@@ -259,10 +270,10 @@ export const PassageReader: React.FC<Props> = ({
   const [miniTab, setMiniTab] = useState<'trunk' | 'modifiers' | 'sense'>('modifiers');
   const [copiedExample, setCopiedExample] = useState(false);
 
-  // Quiz & Cloze state (persisted per passage in localStorage)
+  // Quiz, Cloze & Micro-Reflection state (persisted per passage in localStorage)
   const initialQuizState = useMemo(() => loadSavedQuizState(passage), [passage.id, passage.title]);
   const [quizOpen, setQuizOpen] = useState(() => Boolean(initialQuizState?.quizOpen));
-  const [quizTab, setQuizTab] = useState<'reading' | 'cloze'>(
+  const [quizTab, setQuizTab] = useState<'reading' | 'cloze' | 'reflect'>(
     () => initialQuizState?.quizTab || 'reading'
   );
   const [quizLoading, setQuizLoading] = useState(false);
@@ -286,6 +297,16 @@ export const PassageReader: React.FC<Props> = ({
   const [clozeSubmitted, setClozeSubmitted] = useState(
     () => Boolean(initialQuizState?.clozeSubmitted)
   );
+
+  const [reflectionText, setReflectionText] = useState(
+    () => initialQuizState?.reflectionText || ''
+  );
+  const [reflectionFeedback, setReflectionFeedback] = useState<ReflectionFeedback | null>(
+    () => initialQuizState?.reflectionFeedback || null
+  );
+  const [reflectionLoading, setReflectionLoading] = useState(false);
+  const [reflectionError, setReflectionError] = useState<string | null>(null);
+  const [copiedReflection, setCopiedReflection] = useState(false);
 
   const activeParagraphs = useMemo(() => {
     if (difficultyVariant === 'original') return passage.paragraphs;
@@ -346,6 +367,8 @@ export const PassageReader: React.FC<Props> = ({
       setClozeList(saved.clozeList);
       setClozeAnswers(saved.clozeAnswers);
       setClozeSubmitted(saved.clozeSubmitted);
+      setReflectionText(saved.reflectionText || '');
+      setReflectionFeedback(saved.reflectionFeedback || null);
     } else {
       setQuizOpen(false);
       setQuizTab('reading');
@@ -355,7 +378,10 @@ export const PassageReader: React.FC<Props> = ({
       setClozeList([]);
       setClozeAnswers({});
       setClozeSubmitted(false);
+      setReflectionText('');
+      setReflectionFeedback(null);
     }
+    setReflectionError(null);
 
     stopAllSpeech();
     setSpeakingTarget(null);
@@ -366,7 +392,9 @@ export const PassageReader: React.FC<Props> = ({
   }, []);
 
   useEffect(() => {
-    if (quizList.length === 0 && clozeList.length === 0) return;
+    if (quizList.length === 0 && clozeList.length === 0 && !reflectionText && !reflectionFeedback) {
+      return;
+    }
     savePassageQuizState(passage, {
       quizOpen,
       quizTab,
@@ -376,6 +404,8 @@ export const PassageReader: React.FC<Props> = ({
       clozeList,
       clozeAnswers,
       clozeSubmitted,
+      reflectionText,
+      reflectionFeedback,
     });
   }, [
     passage,
@@ -387,6 +417,8 @@ export const PassageReader: React.FC<Props> = ({
     clozeList,
     clozeAnswers,
     clozeSubmitted,
+    reflectionText,
+    reflectionFeedback,
   ]);
 
   const allSentences = useMemo(
@@ -569,6 +601,40 @@ export const PassageReader: React.FC<Props> = ({
     setClozeList([]);
     setClozeAnswers({});
     setClozeSubmitted(false);
+    setReflectionText('');
+    setReflectionFeedback(null);
+    setReflectionError(null);
+  };
+
+  const reflectionPromptZh =
+    passage.hookZh ||
+    '读完这篇文章，你最认同或最受启发的一个观点是什么？请用 1–2 句简单英文说说理由。';
+
+  const handleSubmitReflection = async () => {
+    const clean = reflectionText.trim();
+    if (!clean || reflectionLoading) return;
+    setReflectionLoading(true);
+    setReflectionError(null);
+    try {
+      const fb = await evaluateReflection(
+        clean,
+        passage.title,
+        reflectionPromptZh,
+        passage.keyExpressions || [],
+        config
+      );
+      setReflectionFeedback(fb);
+      onRecordReflection?.({
+        passageTitle: passage.title,
+        promptZh: reflectionPromptZh,
+        studentResponse: clean,
+        feedback: fb,
+      });
+    } catch (err) {
+      setReflectionError(err instanceof Error ? err.message : '微思辨点评暂时失败，请稍后重试');
+    } finally {
+      setReflectionLoading(false);
+    }
   };
 
   const handleToggleParagraphTranslation = async (para: PassageParagraph) => {
@@ -1515,19 +1581,36 @@ export const PassageReader: React.FC<Props> = ({
               </div>
             )}
 
-            {/* Bottom Self-Check Strip */}
+            {/* Bottom Self-Check & Micro-Reflection Strip */}
             <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[#E3E2E0] pt-5">
               <div className="text-[14px] font-semibold text-[#1A1C1A]">
                 检验我读懂了吗？
               </div>
-              <button
-                type="button"
-                onClick={handleOpenQuiz}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-4 py-2 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#EFEEEB]"
-              >
-                <HelpCircle className="h-3.5 w-3.5 text-[#872016]" />
-                {quizOpen ? '收起自测' : '开始自测'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuizOpen(true);
+                    setQuizTab('reflect');
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition ${
+                    reflectionFeedback
+                      ? 'border-[#436654]/35 bg-[#E6F4F1]/60 text-[#0F766E]'
+                      : 'border-[#436654]/30 bg-white text-[#436654] hover:bg-[#E6F4F1]/50'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {reflectionFeedback ? '✓ 已完成微思辨' : '读后微思辨'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenQuiz}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-4 py-2 text-xs font-medium text-[#1A1C1A] transition hover:bg-[#EFEEEB]"
+                >
+                  <HelpCircle className="h-3.5 w-3.5 text-[#872016]" />
+                  {quizOpen ? '收起自测' : '开始自测'}
+                </button>
+              </div>
             </div>
           </article>
 
@@ -1564,6 +1647,23 @@ export const PassageReader: React.FC<Props> = ({
                       <span className="absolute right-0 -bottom-[13px] left-0 h-[2px] bg-[#872016]" />
                     )}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuizTab('reflect')}
+                    className={`relative inline-flex items-center gap-1 pb-2 text-xs font-semibold transition ${
+                      quizTab === 'reflect'
+                        ? 'text-[#872016]'
+                        : 'text-[#8B716D] hover:text-[#1A1C1A]'
+                    }`}
+                  >
+                    读后微思辨
+                    {reflectionFeedback && (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#436654]" />
+                    )}
+                    {quizTab === 'reflect' && (
+                      <span className="absolute right-0 -bottom-[13px] left-0 h-[2px] bg-[#872016]" />
+                    )}
+                  </button>
                 </div>
 
                 {quizTab === 'reading' && quizSubmitted && (
@@ -1595,7 +1695,176 @@ export const PassageReader: React.FC<Props> = ({
                 )}
               </div>
 
-              {quizLoading ? (
+              {quizTab === 'reflect' ? (
+                /* Tab 3: Low-Pressure Scaffolded Micro-Reflection */
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-[#436654]/25 bg-[#FAF9F6] p-4">
+                    <div className="mb-1.5 flex items-center gap-2">
+                      <span className="rounded-full bg-[#872016] px-2.5 py-0.5 text-[10.5px] font-semibold text-white">
+                        回应导读问题
+                      </span>
+                      <span className="text-[11px] text-[#8B716D]">
+                        写 1–2 句简单英文（20–40 词即可），说清观点不求华丽
+                      </span>
+                    </div>
+                    <p className="text-[13.5px] font-medium leading-relaxed text-[#1A1C1A]">
+                      {reflectionPromptZh}
+                    </p>
+                  </div>
+
+                  {/* B1-Friendly Sentence Starters */}
+                  <div className="space-y-2">
+                    <div className="text-[11.5px] font-medium text-[#58413E]">
+                      点击填入句型开头支架：
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        'In my view, ... because ',
+                        'I agree that ..., yet ',
+                        "From a student's perspective, ",
+                      ].map((starter) => (
+                        <button
+                          key={starter}
+                          type="button"
+                          onClick={() =>
+                            setReflectionText((prev) =>
+                              prev.trim() ? `${prev.trim()} ${starter}` : starter
+                            )
+                          }
+                          className="font-english rounded-full border border-[#E3E2E0] bg-white px-3 py-1 text-[12px] text-[#436654] transition hover:border-[#436654]/50 hover:bg-[#E6F4F1]/50"
+                        >
+                          + {starter}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Optional Key Expressions Borrow Strip */}
+                  {passage.keyExpressions && passage.keyExpressions.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11.5px] font-medium text-[#58413E]">
+                        可选借用本篇高分表达（点击插入）：
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {passage.keyExpressions.map((expr, idx) => {
+                          const enPart = expr.split(/[·•—–-]/)[0].trim();
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() =>
+                                setReflectionText((prev) =>
+                                  prev.trim() ? `${prev.trim()} ${enPart} ` : `${enPart} `
+                                )
+                              }
+                              className="font-english rounded-full bg-[#E6F4F1]/70 px-2.5 py-1 text-[11.5px] font-medium text-[#0F766E] transition hover:bg-[#CCF0E7]"
+                              title={`点击插入：${expr}`}
+                            >
+                              + {expr}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <textarea
+                      value={reflectionText}
+                      onChange={(e) => setReflectionText(e.target.value)}
+                      rows={3}
+                      placeholder="例如：In my view, we should set deliberate boundaries with smartphones because face-to-face listening builds real trust."
+                      className="font-english w-full rounded-xl border border-[#E3E2E0] bg-white p-3.5 text-[14px] leading-relaxed text-[#1A1C1A] outline-none transition focus:border-[#872016]"
+                    />
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono-num text-[11px] text-[#8B716D]">
+                        当前约{' '}
+                        {reflectionText.trim()
+                          ? reflectionText.trim().split(/\s+/).filter(Boolean).length
+                          : 0}{' '}
+                        词（建议 1–2 句即可）
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!reflectionText.trim() || reflectionLoading}
+                        onClick={handleSubmitReflection}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#872016] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#6E1810] disabled:opacity-50"
+                      >
+                        {reflectionLoading ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            助教轻点评中...
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="h-3.5 w-3.5" />
+                            {reflectionFeedback ? '重新提交点评' : '提交微思辨，获取轻点评'}
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {reflectionError && (
+                    <div className="rounded-lg border border-[#872016]/30 bg-[#FCDBD6]/45 px-3 py-2 text-xs text-[#872016]">
+                      {reflectionError}
+                    </div>
+                  )}
+
+                  {reflectionFeedback && (
+                    <div className="space-y-3 rounded-xl border border-[#436654]/30 bg-[#FAF9F6] p-4 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#436654]">
+                          <CheckCircle2 className="h-4 w-4" />
+                          观点亮点
+                        </span>
+                        {reflectionFeedback.usedExpressions.length > 0 && (
+                          <span className="rounded-full bg-[#E6F4F1] px-2.5 py-0.5 text-[11px] font-medium text-[#0F766E]">
+                            成功迁移：{reflectionFeedback.usedExpressions.join(' · ')}
+                          </span>
+                        )}
+                      </div>
+                      <p className="leading-relaxed text-[#1A1C1A]">
+                        {reflectionFeedback.clarityPraise}
+                      </p>
+
+                      <div className="rounded-lg border border-[#E3E2E0] bg-white p-3">
+                        <div className="mb-1 flex items-center justify-between">
+                          <span className="text-[11px] font-medium text-[#8B716D]">
+                            地道温和润色版
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await navigator.clipboard.writeText(
+                                reflectionFeedback.polishedVersion
+                              );
+                              setCopiedReflection(true);
+                              setTimeout(() => setCopiedReflection(false), 1500);
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] text-[#8B716D] hover:text-[#1A1C1A]"
+                          >
+                            {copiedReflection ? (
+                              <Check className="h-3 w-3 text-[#436654]" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            {copiedReflection ? '已复制' : '复制'}
+                          </button>
+                        </div>
+                        <p className="font-english text-[13.5px] leading-relaxed text-[#1A1C1A]">
+                          {reflectionFeedback.polishedVersion}
+                        </p>
+                      </div>
+
+                      <p className="leading-relaxed text-[#58413E]">
+                        <span className="font-semibold text-[#872016]">表达小贴士：</span>
+                        {reflectionFeedback.expressionTip}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ) : quizLoading ? (
                 <div className="flex items-center justify-center py-10 text-xs text-[#8B716D]">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#872016]" />
                   正在生成理解与语境词测题...

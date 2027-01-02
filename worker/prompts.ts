@@ -12,6 +12,7 @@ export type AiAction =
   | 'vocab_sentence_check'
   | 'tutor'
   | 'imitation'
+  | 'reflection'
   | 'ocr_sentence'
   | 'ocr_passage';
 
@@ -301,5 +302,21 @@ export function buildImitationPrompt(
   ],
   "polishedVersion": "保留学生原意、微调后更地道的一版",
   "encouragement": "一句简短鼓励"
+}`;
+}
+
+export function buildReflectionPrompt(
+  passageTitle: string,
+  promptZh: string,
+  keyExpressions: string
+): string {
+  return `你是温和、务实的大学英语阅读伴学助教。学生刚读完英文外刊《${passageTitle}》，针对导读问题「${promptZh}」写下了 1–2 句简短英文观点。
+本篇可供迁移的高分表达：${keyExpressions || '无'}。
+请给出低压力、鼓励式的简短点评，严格输出紧凑 JSON：
+{
+  "clarityPraise": "一句话肯定学生的观点亮点或思考角度（30字以内，亲切自然）",
+  "polishedVersion": "保留学生原意、仅做温和地道润色的 1–2 句 B1-B2 友好英文（不要写成晦涩长难句）",
+  "expressionTip": "1 条具体可落地的语言或表达迁移建议（40字以内）",
+  "usedExpressions": ["学生回答中成功用到的本篇高分表达英文短语，若无则空数组"]
 }`;
 }

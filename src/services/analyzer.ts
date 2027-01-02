@@ -8,6 +8,7 @@ import {
   PassageClozeQuestion,
   PassageParagraph,
   PassageQuizQuestion,
+  ReflectionFeedback,
   SentenceAnalysis,
   SentenceSegment,
 } from '../types';
@@ -675,6 +676,76 @@ export async function evaluateImitation(
   );
 
   return JSON.parse(extractJson(raw)) as ImitationFeedback;
+}
+
+/**
+ * 读后微思辨轻点评（回应文章开头“带着问题读”）
+ */
+export async function evaluateReflection(
+  studentResponse: string,
+  passageTitle: string,
+  promptZh: string,
+  keyExpressions: string[],
+  config: ModelConfig
+): Promise<ReflectionFeedback> {
+  const cleanResponse = studentResponse.trim();
+  const cleanExprs = keyExpressions
+    .map((e) => e.split(/[·•—–-]/)[0].trim())
+    .filter((e) => e.length >= 3);
+  const usedLocal = cleanExprs.filter((expr) =>
+    cleanResponse.toLowerCase().includes(expr.toLowerCase())
+  );
+
+  if (!hasAvailableAI(config)) {
+    const polished = cleanResponse.endsWith('.') || cleanResponse.endsWith('!') || cleanResponse.endsWith('?')
+      ? cleanResponse
+      : `${cleanResponse}.`;
+    return {
+      clarityPraise: '观点清晰、紧扣文章话题，能用简洁英文主动表达自己的判断，非常棒！',
+      polishedVersion: polished,
+      expressionTip:
+        usedLocal.length > 0
+          ? `你自然迁移了本篇高分表达「${usedLocal.join(' / ')}」，下次可再补一句具体例子让论证更有说服力。`
+          : cleanExprs[0]
+            ? `可尝试在观点中融入本篇高分表达「${cleanExprs[0]}」，让表达更贴近外刊语境。`
+            : '可以加上 because / while / for example 等衔接词，让两句话逻辑更紧密。',
+      usedExpressions: usedLocal,
+    };
+  }
+
+  const sysPrompt = `你是温和、务实的大学英语阅读伴学助教。学生刚读完英文外刊《${passageTitle}》，针对导读问题「${promptZh}」写下了 1–2 句简短英文观点。
+本篇可供迁移的高分表达：${cleanExprs.join(', ') || '无'}。
+请给出低压力、鼓励式的简短点评，严格输出紧凑 JSON：
+{
+  "clarityPraise": "一句话肯定学生的观点亮点或思考角度（30字以内，亲切自然）",
+  "polishedVersion": "保留学生原意、仅做温和地道润色的 1–2 句 B1-B2 友好英文（不要写成晦涩长难句）",
+  "expressionTip": "1 条具体可落地的语言或表达迁移建议（40字以内）",
+  "usedExpressions": ["学生回答中成功用到的本篇高分表达英文短语，若无则空数组"]
+}`;
+
+  const raw = await callAiTask(
+    config,
+    'reflection',
+    {
+      text: passageTitle,
+      question: promptZh,
+      studentSentence: cleanResponse,
+      pattern: cleanExprs.join(' | '),
+    },
+    [
+      { role: 'system', content: sysPrompt },
+      { role: 'user', content: `我的读后观点：${cleanResponse}` },
+    ],
+    { jsonMode: true, temperature: 0.35 }
+  );
+
+  const parsed = JSON.parse(extractJson(raw)) as Partial<ReflectionFeedback>;
+  return {
+    clarityPraise: parsed.clarityPraise || '观点明确，紧扣文章导读问题！',
+    polishedVersion: parsed.polishedVersion || cleanResponse,
+    expressionTip: parsed.expressionTip || '表达自然流畅，继续保持用英文简短记录阅读感悟的习惯。',
+    usedExpressions: Array.isArray(parsed.usedExpressions) ? parsed.usedExpressions : usedLocal,
+  };
 }
 
 /**

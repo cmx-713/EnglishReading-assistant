@@ -229,6 +229,7 @@ export interface SentenceRecordItem {
   translation: string;
   difficulty: number;
   analyzedAt: string;
+  timestamp?: number;
   analysis: SentenceAnalysis;
 }
 
@@ -240,6 +241,7 @@ export interface ImitationRecordItem {
   polishedVersion: string;
   score: number;
   createdAt: string;
+  timestamp?: number;
 }
 
 export interface QuizRecordItem {
@@ -249,6 +251,7 @@ export interface QuizRecordItem {
   correctCount: number;
   totalCount: number;
   createdAt: string;
+  timestamp?: number;
 }
 
 export interface DifficultyRecordItem {
@@ -259,11 +262,46 @@ export interface DifficultyRecordItem {
   timestamp: number;
 }
 
+export interface ReflectionFeedback {
+  clarityPraise: string;
+  polishedVersion: string;
+  expressionTip: string;
+  usedExpressions: string[];
+}
+
+export interface ReflectionRecordItem {
+  id: string;
+  passageTitle: string;
+  promptZh: string;
+  studentResponse: string;
+  polishedVersion: string;
+  praise: string;
+  usedExpressions: string[];
+  createdAt: string;
+  timestamp: number;
+}
+
+export interface ReadingLogItem {
+  id: string;
+  passageTitle: string;
+  wordCount: number;
+  dateStr: string; // YYYY-MM-DD
+  timestamp: number;
+}
+
+export interface SemesterConfig {
+  name: string;
+  startDate: string; // YYYY-MM-DD, e.g. 2027-02-22
+  totalWeeks: number; // e.g. 16
+}
+
 export interface LearningRecords {
   sentences: SentenceRecordItem[];
   imitations: ImitationRecordItem[];
   quizzes: QuizRecordItem[];
   difficultyLogs?: DifficultyRecordItem[];
+  reflections?: ReflectionRecordItem[];
+  readingLogs?: ReadingLogItem[];
 }
 
 export interface ImitationFeedback {

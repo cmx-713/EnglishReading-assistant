@@ -4,6 +4,7 @@ import {
   BookOpen,
   Clock,
   FileUp,
+  Flame,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -64,6 +65,74 @@ export const DiscoveryHall: React.FC<Props> = ({
     () => recommendArticles(catalogArticles, records, vocabBook, learnerProfile, 2),
     [catalogArticles, records, vocabBook, learnerProfile]
   );
+
+  // Lightweight student reading check-in metrics (this week / total words / streak / reflections)
+  const readingCheckin = useMemo(() => {
+    const logs = records.readingLogs || [];
+    const now = new Date();
+    const dayOfWeek = now.getDay() === 0 ? 7 : now.getDay(); // Mon=1..Sun=7
+    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (dayOfWeek - 1));
+    const weekStartTs = weekStart.getTime();
+
+    const weekTitles = new Set<string>();
+    const activeDates = new Set<string>();
+    let totalWords = 0;
+
+    for (const l of logs) {
+      totalWords += l.wordCount || 0;
+      if (l.dateStr) activeDates.add(l.dateStr);
+      if (l.timestamp >= weekStartTs) {
+        weekTitles.add(l.passageTitle);
+      }
+    }
+
+    // Also include dates from reflections / quizzes / difficultyLogs so streak reflects real study
+    const toDateStr = (ts?: number) => {
+      if (!ts) return '';
+      const d = new Date(ts);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+        d.getDate()
+      ).padStart(2, '0')}`;
+    };
+    (records.difficultyLogs || []).forEach((d) => {
+      const ds = toDateStr(d.timestamp);
+      if (ds) activeDates.add(ds);
+      if (d.timestamp >= weekStartTs) weekTitles.add(d.passageTitle);
+    });
+    (records.reflections || []).forEach((r) => {
+      const ds = toDateStr(r.timestamp);
+      if (ds) activeDates.add(ds);
+    });
+    (records.quizzes || []).forEach((q) => {
+      const ds = toDateStr(q.timestamp);
+      if (ds) activeDates.add(ds);
+    });
+
+    // Compute consecutive streak days (starting from today, or yesterday if not read today yet)
+    let streakDays = 0;
+    const cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const todayStr = toDateStr(cursor.getTime());
+    if (!activeDates.has(todayStr)) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (activeDates.has(toDateStr(cursor.getTime()))) {
+      streakDays += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    const totalArticles = new Set([
+      ...logs.map((l) => l.passageTitle),
+      ...(records.difficultyLogs || []).map((d) => d.passageTitle),
+    ]).size;
+
+    return {
+      weekArticles: weekTitles.size,
+      totalArticles,
+      totalWords,
+      streakDays,
+      reflectionsCount: (records.reflections || []).length,
+    };
+  }, [records]);
 
   const togglePreferredDomain = (domainId: ThemeDomainId) => {
     const exists = learnerProfile.preferredDomains.includes(domainId);
@@ -134,6 +203,53 @@ export const DiscoveryHall: React.FC<Props> = ({
           <h1 className="text-[22px] font-semibold tracking-tight text-[#1A1C1A]">
             主题阅读导览
           </h1>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#58413E]">
+            <span className="inline-flex items-center gap-1.5">
+              <BookOpen className="h-3.5 w-3.5 text-[#436654]" />
+              本周已读{' '}
+              <strong className="font-mono-num font-semibold text-[#1A1C1A]">
+                {readingCheckin.weekArticles}
+              </strong>{' '}
+              篇
+            </span>
+            <span className="text-[#E3E2E0]">·</span>
+            <span className="inline-flex items-center gap-1">
+              累计阅读{' '}
+              <strong className="font-mono-num font-semibold text-[#1A1C1A]">
+                {readingCheckin.totalWords.toLocaleString()}
+              </strong>{' '}
+              词
+            </span>
+            <span className="text-[#E3E2E0]">·</span>
+            <span className="inline-flex items-center gap-1">
+              <Flame
+                className={`h-3.5 w-3.5 ${
+                  readingCheckin.streakDays > 0 ? 'text-[#872016]' : 'text-[#8B716D]/60'
+                }`}
+              />
+              连续阅读{' '}
+              <strong
+                className={`font-mono-num font-semibold ${
+                  readingCheckin.streakDays > 0 ? 'text-[#872016]' : 'text-[#1A1C1A]'
+                }`}
+              >
+                {readingCheckin.streakDays}
+              </strong>{' '}
+              天
+            </span>
+            {readingCheckin.reflectionsCount > 0 && (
+              <>
+                <span className="text-[#E3E2E0]">·</span>
+                <span>
+                  微思辨{' '}
+                  <strong className="font-mono-num font-semibold text-[#436654]">
+                    {readingCheckin.reflectionsCount}
+                  </strong>{' '}
+                  篇
+                </span>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2.5">

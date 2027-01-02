@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Calendar,
   Check,
   CheckCircle2,
   ClipboardList,
@@ -7,6 +8,7 @@ import {
   Download,
   ExternalLink,
   Loader2,
+  MessageSquareQuote,
   Pencil,
   Pin,
   PlusCircle,
@@ -20,7 +22,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import { BookTag, CefrLevel, ThemeDomainId } from '../types';
+import { BookTag, CefrLevel, SemesterConfig, ThemeDomainId } from '../types';
 import { BOOK_TAGS, DISCOVERY_ARTICLES, THEME_DOMAINS } from '../data/discoveryCatalog';
 import { extractTopComplexTextsFromRaw } from '../utils/complexPreanalyzer';
 import {
@@ -35,6 +37,139 @@ import {
   TeacherClassRow,
   UserSessionProfile,
 } from '../services/supabase';
+
+const SEMESTER_STORAGE_KEY = 'zhidu_semester_config_v1';
+const DEFAULT_SEMESTER_CONFIG: SemesterConfig = {
+  name: '2027年春季学期',
+  startDate: '2027-02-22',
+  totalWeeks: 16,
+};
+
+function loadSemesterConfig(): SemesterConfig {
+  try {
+    const raw = localStorage.getItem(SEMESTER_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SemesterConfig>;
+      return {
+        name: parsed.name?.trim() || DEFAULT_SEMESTER_CONFIG.name,
+        startDate: parsed.startDate || DEFAULT_SEMESTER_CONFIG.startDate,
+        totalWeeks:
+          Number.isFinite(parsed.totalWeeks) && Number(parsed.totalWeeks) >= 4 && Number(parsed.totalWeeks) <= 24
+            ? Number(parsed.totalWeeks)
+            : DEFAULT_SEMESTER_CONFIG.totalWeeks,
+      };
+    }
+  } catch {
+    // Ignore storage error
+  }
+  return DEFAULT_SEMESTER_CONFIG;
+}
+
+function resolveTimestamp(ts?: number, dateStr?: string): number | null {
+  if (typeof ts === 'number' && Number.isFinite(ts) && ts > 0) return ts;
+  if (dateStr) {
+    const parsed = Date.parse(dateStr.replace(/\//g, '-'));
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function getTeachingWeek(ts: number | null, sem: SemesterConfig): number | null {
+  if (!ts || !sem.startDate) return null;
+  const start = new Date(`${sem.startDate}T00:00:00`).getTime();
+  if (!Number.isFinite(start)) return null;
+  const diffDays = Math.floor((ts - start) / 86_400_000);
+  if (diffDays < 0) return null;
+  const week = Math.floor(diffDays / 7) + 1;
+  return week >= 1 && week <= sem.totalWeeks ? week : null;
+}
+
+interface StageSummary {
+  activeStudents: number;
+  cet4: number;
+  cet6: number;
+  orig: number;
+  diffTotal: number;
+  cet4Pct: number;
+  cet6Pct: number;
+  origPct: number;
+  highTierPct: number; // 六级 + 原版
+  sentences: number;
+  reflections: number;
+  quizzes: number;
+  quizAccuracy: number | null;
+}
+
+function computeStageSummary(
+  list: ClassStudentMetric[],
+  sem: SemesterConfig,
+  weekStart: number,
+  weekEnd: number
+): StageSummary {
+  let cet4 = 0;
+  let cet6 = 0;
+  let orig = 0;
+  let sentences = 0;
+  let reflections = 0;
+  let quizzes = 0;
+  let quizCorrect = 0;
+  let quizTotal = 0;
+  const activeSet = new Set<string>();
+
+  const inRange = (ts?: number, fallbackStr?: string) => {
+    const w = getTeachingWeek(resolveTimestamp(ts, fallbackStr), sem);
+    return w !== null && w >= weekStart && w <= weekEnd;
+  };
+
+  for (const s of list) {
+    const raw = s.rawRecords || {};
+    (raw.difficultyLogs || []).forEach((d) => {
+      if (!inRange(d.timestamp, d.createdAt)) return;
+      activeSet.add(s.userId);
+      if (d.variant === 'b1') cet4++;
+      else if (d.variant === 'b2') cet6++;
+      else orig++;
+    });
+    (raw.sentences || []).forEach((item) => {
+      if (!inRange(item.timestamp, item.analyzedAt)) return;
+      activeSet.add(s.userId);
+      sentences++;
+    });
+    (raw.reflections || []).forEach((item) => {
+      if (!inRange(item.timestamp, item.createdAt)) return;
+      activeSet.add(s.userId);
+      reflections++;
+    });
+    (raw.quizzes || []).forEach((q) => {
+      if (!inRange(q.timestamp, q.createdAt)) return;
+      activeSet.add(s.userId);
+      quizzes++;
+      quizCorrect += q.correctCount || 0;
+      quizTotal += q.totalCount || 0;
+    });
+  }
+
+  const diffTotal = cet4 + cet6 + orig;
+  const cet4Pct = diffTotal > 0 ? Math.round((cet4 / diffTotal) * 100) : 0;
+  const cet6Pct = diffTotal > 0 ? Math.round((cet6 / diffTotal) * 100) : 0;
+  const origPct = diffTotal > 0 ? Math.max(0, 100 - cet4Pct - cet6Pct) : 0;
+
+  return {
+    activeStudents: activeSet.size,
+    cet4,
+    cet6,
+    orig,
+    diffTotal,
+    cet4Pct,
+    cet6Pct,
+    origPct,
+    highTierPct: diffTotal > 0 ? cet6Pct + origPct : 0,
+    sentences,
+    reflections,
+    quizzes,
+    quizAccuracy: quizTotal > 0 ? Math.round((quizCorrect / quizTotal) * 100) : null,
+  };
+}
 
 interface Props {
   user: UserSessionProfile;
@@ -82,6 +217,14 @@ export const TeacherDashboard: React.FC<Props> = ({
   const [students, setStudents] = useState<ClassStudentMetric[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [copiedBrief, setCopiedBrief] = useState(false);
+
+  // Semester & Teaching-Week Empirical Comparison State
+  const [semesterConfig, setSemesterConfig] = useState<SemesterConfig>(() => loadSemesterConfig());
+  const [semesterEditorOpen, setSemesterEditorOpen] = useState(false);
+  const [draftSemester, setDraftSemester] = useState<SemesterConfig>(() => loadSemesterConfig());
+  const [weekPreset, setWeekPreset] = useState<'ALL' | 'FIRST_HALF' | 'SECOND_HALF' | 'CUSTOM'>('ALL');
+  const [customWeekStart, setCustomWeekStart] = useState(1);
+  const [customWeekEnd, setCustomWeekEnd] = useState(16);
 
   // Manual article form
   const [mTitle, setMTitle] = useState('');
@@ -503,13 +646,169 @@ export const TeacherDashboard: React.FC<Props> = ({
     return Array.from(set);
   }, [classes, students]);
 
-  const filteredStudents = useMemo(
+  const midWeek = Math.ceil(semesterConfig.totalWeeks / 2);
+
+  const activeWeekRange = useMemo<[number, number] | null>(() => {
+    if (weekPreset === 'ALL') return null;
+    if (weekPreset === 'FIRST_HALF') return [1, midWeek];
+    if (weekPreset === 'SECOND_HALF') return [midWeek + 1, semesterConfig.totalWeeks];
+    const s = Math.max(1, Math.min(semesterConfig.totalWeeks, customWeekStart));
+    const e = Math.max(s, Math.min(semesterConfig.totalWeeks, customWeekEnd));
+    return [s, e];
+  }, [weekPreset, midWeek, semesterConfig.totalWeeks, customWeekStart, customWeekEnd]);
+
+  const classBaseStudents = useMemo(
     () =>
       analyticsClassFilter === 'ALL'
         ? students
         : students.filter((s) => s.className === analyticsClassFilter),
     [students, analyticsClassFilter]
   );
+
+  const filteredStudents = useMemo(() => {
+    if (!activeWeekRange) return classBaseStudents;
+    const [wStart, wEnd] = activeWeekRange;
+    const inRange = (ts?: number, fallbackStr?: string) => {
+      const w = getTeachingWeek(resolveTimestamp(ts, fallbackStr), semesterConfig);
+      return w !== null && w >= wStart && w <= wEnd;
+    };
+    return classBaseStudents.map((s) => {
+      const raw = s.rawRecords || {};
+      const sents = (raw.sentences || []).filter((item) => inRange(item.timestamp, item.analyzedAt));
+      const imits = (raw.imitations || []).filter((item) => inRange(item.timestamp, item.createdAt));
+      const qzs = (raw.quizzes || []).filter((item) => inRange(item.timestamp, item.createdAt));
+      const diffs = (raw.difficultyLogs || []).filter((item) => inRange(item.timestamp, item.createdAt));
+      const refs = (raw.reflections || []).filter((item) => inRange(item.timestamp, item.createdAt));
+
+      const qCorrect = qzs.reduce((sum, q) => sum + (q.correctCount || 0), 0);
+      const qTotal = qzs.reduce((sum, q) => sum + (q.totalCount || 0), 0);
+      const cet4 = diffs.filter((d) => d.variant === 'b1').length;
+      const cet6 = diffs.filter((d) => d.variant === 'b2').length;
+      const orig = diffs.filter((d) => d.variant === 'original').length;
+      const dTotal = cet4 + cet6 + orig;
+
+      return {
+        ...s,
+        sentencesCount: sents.length,
+        imitationsCount: imits.length,
+        quizzesCount: qzs.length,
+        quizAccuracy: qTotal > 0 ? Math.round((qCorrect / qTotal) * 100) : null,
+        diffCet4Count: cet4,
+        diffCet6Count: cet6,
+        diffOriginalCount: orig,
+        originalRatio: dTotal > 0 ? Math.round((orig / dTotal) * 100) : null,
+        reflectionsCount: refs.length,
+        reflections: refs,
+      };
+    });
+  }, [classBaseStudents, activeWeekRange, semesterConfig]);
+
+  const stageComparison = useMemo(() => {
+    const first = computeStageSummary(classBaseStudents, semesterConfig, 1, midWeek);
+    const second = computeStageSummary(
+      classBaseStudents,
+      semesterConfig,
+      midWeek + 1,
+      semesterConfig.totalWeeks
+    );
+    return { first, second, midWeek };
+  }, [classBaseStudents, semesterConfig, midWeek]);
+
+  const classHighlightsReflections = useMemo(() => {
+    const items: Array<{
+      studentName: string;
+      className: string;
+      passageTitle: string;
+      studentResponse: string;
+      praise: string;
+      usedExpressions: string[];
+      timestamp: number;
+    }> = [];
+    filteredStudents.forEach((s) => {
+      (s.reflections || []).forEach((r) => {
+        items.push({
+          studentName: s.name,
+          className: s.className,
+          passageTitle: r.passageTitle,
+          studentResponse: r.studentResponse,
+          praise: r.praise,
+          usedExpressions: r.usedExpressions || [],
+          timestamp: r.timestamp || 0,
+        });
+      });
+    });
+    return items.sort((a, b) => b.timestamp - a.timestamp).slice(0, 6);
+  }, [filteredStudents]);
+
+  const handleSaveSemesterConfig = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned: SemesterConfig = {
+      name: draftSemester.name.trim() || DEFAULT_SEMESTER_CONFIG.name,
+      startDate: draftSemester.startDate || DEFAULT_SEMESTER_CONFIG.startDate,
+      totalWeeks: Math.max(4, Math.min(24, Number(draftSemester.totalWeeks) || 16)),
+    };
+    setSemesterConfig(cleaned);
+    setCustomWeekEnd((prev) => Math.min(prev, cleaned.totalWeeks));
+    try {
+      localStorage.setItem(SEMESTER_STORAGE_KEY, JSON.stringify(cleaned));
+    } catch {
+      // Ignore
+    }
+    setSemesterEditorOpen(false);
+    setStatusMsg(
+      `已更新学期设置：${cleaned.name}（${cleaned.startDate} 开学，共 ${cleaned.totalWeeks} 周）`
+    );
+  };
+
+  const handleExportWeeklyCsv = () => {
+    const headers = [
+      '教学周',
+      '活跃人数',
+      '阶梯阅读总次',
+      '四级次数',
+      '四级占比(%)',
+      '六级次数',
+      '六级占比(%)',
+      '原版次数',
+      '原版占比(%)',
+      '高阶阅读占比(六级+原版%)',
+      '拆句次数',
+      '微思辨篇次',
+      '自测正确率(%)',
+    ];
+    const rows = Array.from({ length: semesterConfig.totalWeeks }, (_, i) => {
+      const wk = i + 1;
+      const m = computeStageSummary(classBaseStudents, semesterConfig, wk, wk);
+      return [
+        `第 ${wk} 周`,
+        m.activeStudents,
+        m.diffTotal,
+        m.cet4,
+        m.cet4Pct,
+        m.cet6,
+        m.cet6Pct,
+        m.orig,
+        m.origPct,
+        m.highTierPct,
+        m.sentences,
+        m.reflections,
+        m.quizAccuracy ?? '',
+      ];
+    });
+    const csvContent =
+      '\uFEFF' +
+      [headers, ...rows]
+        .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+        .join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const classTag = analyticsClassFilter === 'ALL' ? 'all-classes' : analyticsClassFilter;
+    a.download = `zhidu-weekly-${semesterConfig.name}-${classTag}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const classWeakTop = useMemo(() => {
     const map = new Map<string, number>();
@@ -591,9 +890,24 @@ export const TeacherDashboard: React.FC<Props> = ({
             .join('\n')
         : '暂无高频生词收藏记录';
 
+    const reflectText =
+      classHighlightsReflections.length > 0
+        ? classHighlightsReflections
+            .slice(0, 3)
+            .map(
+              (r, i) =>
+                `${i + 1}. 【${r.studentName} · 《${r.passageTitle}》】"${r.studentResponse}"`
+            )
+            .join('\n')
+        : '暂无学生读后微思辨记录';
+
+    const rangeLabel = activeWeekRange
+      ? `${semesterConfig.name} · 第 ${activeWeekRange[0]}-${activeWeekRange[1]} 周`
+      : `${semesterConfig.name} · 全部学期`;
+
     return [
       `【智读 · 课前 5 分钟精准讲评单】`,
-      `班级：${analyticsClassFilter === 'ALL' ? '全部班级' : analyticsClassFilter} ｜ 生成日期：${today} ｜ 参考篇目：${pinnedTitle} ｜ 覆盖学生：${filteredStudents.length} 人`,
+      `班级：${analyticsClassFilter === 'ALL' ? '全部班级' : analyticsClassFilter} ｜ 统计区间：${rangeLabel} ｜ 生成日期：${today} ｜ 参考篇目：${pinnedTitle} ｜ 覆盖学生：${filteredStudents.length} 人`,
       ``,
       `一、阶梯阅读爬坡分布（1 分钟学情通报）`,
       `- 四级：${classDiffStats.cet4} 次（${classDiffStats.cet4Pct}%） ｜ 六级：${classDiffStats.cet6} 次（${classDiffStats.cet6Pct}%） ｜ 原版：${classDiffStats.orig} 次（${classDiffStats.origPct}%）`,
@@ -602,8 +916,11 @@ export const TeacherDashboard: React.FC<Props> = ({
       `二、高频卡壳句型 Top 3（2 分钟精准精讲）`,
       grammarText,
       ``,
-      `三、高频收藏生词 Top 5（2 分钟词块点拨）`,
+      `三、高频收藏生词 Top 5（1 分钟词块点拨）`,
       vocabText,
+      ``,
+      `四、读后微思辨课堂讨论精选（1 分钟互动引出）`,
+      reflectText,
     ].join('\n');
   };
 
@@ -1418,39 +1735,160 @@ export const TeacherDashboard: React.FC<Props> = ({
 
       {tab === 'analytics' && (
         <div className="space-y-5">
-          {/* Class Filter Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E3E2E0] bg-white px-4 py-3 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 font-medium text-[#8B716D]">按班级查看：</span>
+          {/* Class & Semester Teaching-Week Filter Strip */}
+          <div className="space-y-3 rounded-xl border border-[#E3E2E0] bg-white px-4 py-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 font-medium text-[#8B716D]">按班级查看：</span>
+                <button
+                  type="button"
+                  onClick={() => setAnalyticsClassFilter('ALL')}
+                  className={`rounded-full px-3 py-1 font-medium transition ${
+                    analyticsClassFilter === 'ALL'
+                      ? 'bg-[#872016] text-white'
+                      : 'bg-[#F4F3F1] text-[#58413E] hover:bg-[#EFEEEB]'
+                  }`}
+                >
+                  全部班级 ({students.length})
+                </button>
+                {allClassNames.map((clsName) => {
+                  const count = students.filter((s) => s.className === clsName).length;
+                  const active = analyticsClassFilter === clsName;
+                  return (
+                    <button
+                      key={clsName}
+                      type="button"
+                      onClick={() => setAnalyticsClassFilter(clsName)}
+                      className={`rounded-full px-3 py-1 font-medium transition ${
+                        active
+                          ? 'bg-[#872016] text-white'
+                          : 'bg-[#F4F3F1] text-[#58413E] hover:bg-[#EFEEEB]'
+                      }`}
+                    >
+                      {clsName} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
               <button
                 type="button"
-                onClick={() => setAnalyticsClassFilter('ALL')}
-                className={`rounded-full px-3 py-1 font-medium transition ${
-                  analyticsClassFilter === 'ALL'
-                    ? 'bg-[#872016] text-white'
-                    : 'bg-[#F4F3F1] text-[#58413E] hover:bg-[#EFEEEB]'
-                }`}
+                onClick={() => {
+                  setDraftSemester(semesterConfig);
+                  setSemesterEditorOpen((v) => !v);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] px-3 py-1.5 text-[11.5px] font-medium text-[#58413E] transition hover:bg-[#EFEEEB] hover:text-[#1A1C1A]"
               >
-                全部班级 ({students.length})
+                <Calendar className="h-3.5 w-3.5 text-[#872016]" />
+                {semesterConfig.name}（{semesterConfig.startDate} 起 · {semesterConfig.totalWeeks} 周）
+                <span className="text-[#872016]">{semesterEditorOpen ? '收起' : '设置'}</span>
               </button>
-              {allClassNames.map((clsName) => {
-                const count = students.filter((s) => s.className === clsName).length;
-                const active = analyticsClassFilter === clsName;
-                return (
+            </div>
+
+            {semesterEditorOpen && (
+              <form
+                onSubmit={handleSaveSemesterConfig}
+                className="flex flex-wrap items-end gap-3 rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3"
+              >
+                <div className="min-w-[160px] flex-1">
+                  <label className="mb-1 block text-[11px] text-[#58413E]">学期名称</label>
+                  <input
+                    type="text"
+                    value={draftSemester.name}
+                    onChange={(e) => setDraftSemester((p) => ({ ...p, name: e.target.value }))}
+                    placeholder="如：2027年春季学期"
+                    className="w-full rounded-lg border border-[#E3E2E0] bg-white px-2.5 py-1.5 text-xs outline-none focus:border-[#872016]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#58413E]">第一周开学日期</label>
+                  <input
+                    type="date"
+                    value={draftSemester.startDate}
+                    onChange={(e) => setDraftSemester((p) => ({ ...p, startDate: e.target.value }))}
+                    className="font-mono-num rounded-lg border border-[#E3E2E0] bg-white px-2.5 py-1.5 text-xs outline-none focus:border-[#872016]"
+                  />
+                </div>
+                <div className="w-[96px]">
+                  <label className="mb-1 block text-[11px] text-[#58413E]">总教学周</label>
+                  <input
+                    type="number"
+                    min={4}
+                    max={24}
+                    value={draftSemester.totalWeeks}
+                    onChange={(e) =>
+                      setDraftSemester((p) => ({ ...p, totalWeeks: Number(e.target.value) || 16 }))
+                    }
+                    className="font-mono-num w-full rounded-lg border border-[#E3E2E0] bg-white px-2.5 py-1.5 text-xs outline-none focus:border-[#872016]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[#436654] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#355243]"
+                >
+                  保存学期
+                </button>
+              </form>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E3E2E0]/75 pt-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 font-medium text-[#8B716D]">时间区间：</span>
+                {(
+                  [
+                    { id: 'ALL', label: '全部时间' },
+                    { id: 'FIRST_HALF', label: `前半学期（第 1–${midWeek} 周）` },
+                    {
+                      id: 'SECOND_HALF',
+                      label: `后半学期（第 ${midWeek + 1}–${semesterConfig.totalWeeks} 周）`,
+                    },
+                    { id: 'CUSTOM', label: '自定义周次' },
+                  ] as const
+                ).map((opt) => (
                   <button
-                    key={clsName}
+                    key={opt.id}
                     type="button"
-                    onClick={() => setAnalyticsClassFilter(clsName)}
-                    className={`rounded-full px-3 py-1 font-medium transition ${
-                      active
-                        ? 'bg-[#872016] text-white'
+                    onClick={() => setWeekPreset(opt.id)}
+                    className={`rounded-full px-2.5 py-1 font-medium transition ${
+                      weekPreset === opt.id
+                        ? 'bg-[#436654] text-white'
                         : 'bg-[#F4F3F1] text-[#58413E] hover:bg-[#EFEEEB]'
                     }`}
                   >
-                    {clsName} ({count})
+                    {opt.label}
                   </button>
-                );
-              })}
+                ))}
+              </div>
+
+              {weekPreset === 'CUSTOM' && (
+                <div className="flex items-center gap-1.5 text-[11.5px] text-[#58413E]">
+                  <span>第</span>
+                  <select
+                    value={customWeekStart}
+                    onChange={(e) => setCustomWeekStart(Number(e.target.value))}
+                    className="font-mono-num rounded border border-[#E3E2E0] bg-white px-2 py-1 text-xs outline-none focus:border-[#872016]"
+                  >
+                    {Array.from({ length: semesterConfig.totalWeeks }, (_, i) => i + 1).map((w) => (
+                      <option key={w} value={w}>
+                        {w}
+                      </option>
+                    ))}
+                  </select>
+                  <span>周 至 第</span>
+                  <select
+                    value={customWeekEnd}
+                    onChange={(e) => setCustomWeekEnd(Number(e.target.value))}
+                    className="font-mono-num rounded border border-[#E3E2E0] bg-white px-2 py-1 text-xs outline-none focus:border-[#872016]"
+                  >
+                    {Array.from({ length: semesterConfig.totalWeeks }, (_, i) => i + 1).map((w) => (
+                      <option key={w} value={w}>
+                        {w}
+                      </option>
+                    ))}
+                  </select>
+                  <span>周</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1543,6 +1981,159 @@ export const TeacherDashboard: React.FC<Props> = ({
                     原版：<strong className="font-mono-num text-[#1A1C1A]">{classDiffStats.orig}</strong> 次（{classDiffStats.origPct}%）
                   </span>
                 </div>
+              </div>
+            )}
+          </section>
+
+          {/* Semester First-Half vs Second-Half Empirical Progression Comparison */}
+          <section className="rounded-xl border border-[#E3E2E0] bg-white p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[#1A1C1A]">
+                  学期前后阶段实证对比（第 1–{stageComparison.midWeek} 周 vs 第{' '}
+                  {stageComparison.midWeek + 1}–{semesterConfig.totalWeeks} 周）
+                </h2>
+                <p className="mt-0.5 text-[11.5px] text-[#8B716D]">
+                  基于当前学期设置（{semesterConfig.startDate} 起，共 {semesterConfig.totalWeeks} 周）自动聚合阶段能力进阶，支持一键导出按周实证数据表
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleExportWeeklyCsv}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#436654]/35 bg-[#E6F4F1]/55 px-3 py-1.5 text-xs font-medium text-[#0F766E] transition hover:bg-[#CCF0E7]/70"
+              >
+                <Download className="h-3.5 w-3.5" />
+                导出按教学周实证表 (.csv)
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+              {(() => {
+                const { first, second } = stageComparison;
+                const highDelta =
+                  first.diffTotal > 0 && second.diffTotal > 0
+                    ? second.highTierPct - first.highTierPct
+                    : null;
+                const accDelta =
+                  first.quizAccuracy !== null && second.quizAccuracy !== null
+                    ? second.quizAccuracy - first.quizAccuracy
+                    : null;
+                return (
+                  <>
+                    <div className="rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3.5 text-xs">
+                      <div className="text-[#8B716D]">高阶阅读占比（六级+原版）</div>
+                      <div className="font-mono-num mt-1.5 flex items-baseline gap-2 text-base font-semibold text-[#1A1C1A]">
+                        <span>{first.diffTotal > 0 ? `${first.highTierPct}%` : '—'}</span>
+                        <span className="text-xs font-normal text-[#8B716D]">→</span>
+                        <span className="text-[#436654]">
+                          {second.diffTotal > 0 ? `${second.highTierPct}%` : '—'}
+                        </span>
+                      </div>
+                      {highDelta !== null && (
+                        <div className="mt-1 text-[11px] text-[#436654]">
+                          {highDelta >= 0 ? `↑ 提升 ${highDelta} 个百分点` : `↓ 变化 ${highDelta} 个百分点`}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3.5 text-xs">
+                      <div className="text-[#8B716D]">四级降维依赖占比</div>
+                      <div className="font-mono-num mt-1.5 flex items-baseline gap-2 text-base font-semibold text-[#1A1C1A]">
+                        <span>{first.diffTotal > 0 ? `${first.cet4Pct}%` : '—'}</span>
+                        <span className="text-xs font-normal text-[#8B716D]">→</span>
+                        <span className="text-[#872016]">
+                          {second.diffTotal > 0 ? `${second.cet4Pct}%` : '—'}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-[#8B716D]">越低代表支架依赖逐步减少</div>
+                    </div>
+
+                    <div className="rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3.5 text-xs">
+                      <div className="text-[#8B716D]">读后自测平均正确率</div>
+                      <div className="font-mono-num mt-1.5 flex items-baseline gap-2 text-base font-semibold text-[#1A1C1A]">
+                        <span>{first.quizAccuracy !== null ? `${first.quizAccuracy}%` : '—'}</span>
+                        <span className="text-xs font-normal text-[#8B716D]">→</span>
+                        <span className="text-[#436654]">
+                          {second.quizAccuracy !== null ? `${second.quizAccuracy}%` : '—'}
+                        </span>
+                      </div>
+                      {accDelta !== null && (
+                        <div className="mt-1 text-[11px] text-[#436654]">
+                          {accDelta >= 0 ? `↑ 提升 ${accDelta} 个百分点` : `↓ 变化 ${accDelta} 个百分点`}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-lg border border-[#E3E2E0] bg-[#FAF9F6] p-3.5 text-xs">
+                      <div className="text-[#8B716D]">拆句 / 读后微思辨产出</div>
+                      <div className="font-mono-num mt-1.5 flex items-baseline gap-2 text-sm font-semibold text-[#1A1C1A]">
+                        <span>
+                          {first.sentences}句 / {first.reflections}思辨
+                        </span>
+                        <span className="text-xs font-normal text-[#8B716D]">→</span>
+                        <span className="text-[#872016]">
+                          {second.sentences}句 / {second.reflections}思辨
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-[#8B716D]">
+                        活跃：{first.activeStudents} 人 → {second.activeStudents} 人
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          </section>
+
+          {/* Student Micro-Reflection Highlights for Classroom Discussion */}
+          <section className="rounded-xl border border-[#E3E2E0] bg-white p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MessageSquareQuote className="h-4 w-4 text-[#436654]" />
+                <div>
+                  <h2 className="text-sm font-semibold text-[#1A1C1A]">
+                    读后微思辨 · 课堂讨论精选（{classHighlightsReflections.length}）
+                  </h2>
+                  <p className="mt-0.5 text-[11.5px] text-[#8B716D]">
+                    自动汇总学生回应「带着问题读」的简短英文观点，方便课前挑选 2–3 条投屏表扬或引出思辨讨论
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {classHighlightsReflections.length === 0 ? (
+              <p className="text-xs text-[#8B716D]">
+                当前区间暂无学生微思辨提交；学生在文章底部「读后微思辨」提交后将自动同步展示于此。
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {classHighlightsReflections.map((item, idx) => (
+                  <div
+                    key={`${item.studentName}-${item.timestamp}-${idx}`}
+                    className="rounded-xl border border-[#E3E2E0] bg-[#FAF9F6] p-3.5 text-xs"
+                  >
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#1A1C1A]">
+                        {item.studentName}
+                        <span className="ml-1.5 font-normal text-[#8B716D]">
+                          · {item.className}
+                        </span>
+                      </span>
+                      <span className="max-w-[180px] truncate text-[11px] text-[#436654]">
+                        《{item.passageTitle}》
+                      </span>
+                    </div>
+                    <p className="font-english leading-relaxed text-[#1A1C1A]">
+                      “{item.studentResponse}”
+                    </p>
+                    {item.praise && (
+                      <p className="mt-1.5 text-[11px] text-[#58413E]">
+                        <span className="font-medium text-[#436654]">亮点：</span>
+                        {item.praise}
+                      </p>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
           </section>

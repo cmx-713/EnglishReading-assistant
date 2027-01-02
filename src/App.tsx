@@ -27,6 +27,7 @@ import {
   ModelConfig,
   ParagraphSentence,
   PassageAnalysis,
+  ReflectionFeedback,
   SavedVocabEntry,
   SentenceAnalysis,
 } from './types';
@@ -279,6 +280,7 @@ export function App() {
             translation: res.translation.smooth,
             difficulty: res.difficulty,
             analyzedAt: nowStr(),
+            timestamp: Date.now(),
             analysis: res,
           },
           ...filtered,
@@ -301,6 +303,7 @@ export function App() {
           id: `im-${Date.now()}`,
           ...item,
           createdAt: nowStr(),
+          timestamp: Date.now(),
         },
         ...prev.imitations,
       ].slice(0, 100),
@@ -320,10 +323,75 @@ export function App() {
           id: `qz-${Date.now()}`,
           ...item,
           createdAt: nowStr(),
+          timestamp: Date.now(),
         },
         ...prev.quizzes,
       ].slice(0, 100),
     }));
+  };
+
+  const recordReflection = (item: {
+    passageTitle: string;
+    promptZh: string;
+    studentResponse: string;
+    feedback: ReflectionFeedback;
+  }) => {
+    const now = Date.now();
+    setRecords((prev) => {
+      const existing = prev.reflections || [];
+      const filtered = existing.filter(
+        (r) => r.passageTitle !== item.passageTitle || r.studentResponse !== item.studentResponse
+      );
+      return {
+        ...prev,
+        reflections: [
+          {
+            id: `rf-${now}`,
+            passageTitle: item.passageTitle,
+            promptZh: item.promptZh,
+            studentResponse: item.studentResponse,
+            polishedVersion: item.feedback.polishedVersion,
+            praise: item.feedback.clarityPraise,
+            usedExpressions: item.feedback.usedExpressions,
+            createdAt: nowStr(),
+            timestamp: now,
+          },
+          ...filtered,
+        ].slice(0, 100),
+      };
+    });
+  };
+
+  const recordReadingLog = (passageTitle: string, wordCount: number) => {
+    const cleanTitle = passageTitle.trim();
+    if (!cleanTitle) return;
+    const now = Date.now();
+    const d = new Date(now);
+    const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}`;
+    const safeWords = Math.max(80, Math.round(wordCount || 0));
+
+    setRecords((prev) => {
+      const existing = prev.readingLogs || [];
+      const alreadyToday = existing.some(
+        (l) => l.passageTitle === cleanTitle && l.dateStr === dateStr
+      );
+      if (alreadyToday) return prev;
+      return {
+        ...prev,
+        readingLogs: [
+          {
+            id: `rd-${now}`,
+            passageTitle: cleanTitle,
+            wordCount: safeWords,
+            dateStr,
+            timestamp: now,
+          },
+          ...existing,
+        ].slice(0, 300),
+      };
+    });
   };
 
   const recordDifficultyUsage = (item: {
@@ -490,6 +558,7 @@ export function App() {
     setInitialDifficultyVariant(initialVariant);
     setTutorContext(null);
     setMessages([]);
+    recordReadingLog(article.title, article.wordCount);
     setAppMode('passage');
   };
 
@@ -872,6 +941,8 @@ export function App() {
                 setPassage(nextP);
                 setTutorContext(null);
                 setMessages([]);
+                const wc = nextP.rawText.trim().split(/\s+/).filter(Boolean).length;
+                recordReadingLog(nextP.title, wc);
               }}
               config={config}
               vocabBook={vocabBook}
@@ -887,6 +958,7 @@ export function App() {
               onRecordSentence={recordSentenceAnalysis}
               onRecordQuiz={recordQuiz}
               onRecordDifficulty={recordDifficultyUsage}
+              onRecordReflection={recordReflection}
             />
           ) : appMode === 'vocab' ? (
             <VocabBookPage

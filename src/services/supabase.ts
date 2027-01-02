@@ -6,6 +6,7 @@ import {
   LearnerProfile,
   LearningRecords,
   PassageParagraph,
+  ReflectionRecordItem,
   SavedVocabEntry,
   ThemeDomainId,
 } from '../types';
@@ -101,6 +102,9 @@ export interface ClassStudentMetric {
   diffCet6Count: number;
   diffOriginalCount: number;
   originalRatio: number | null;
+  reflectionsCount: number;
+  reflections: ReflectionRecordItem[];
+  rawRecords: Partial<LearningRecords>;
   topVocabWords: Array<{ word: string; meaning: string }>;
   updatedAt: string;
 }
@@ -450,6 +454,7 @@ export async function fetchClassAnalyticsForTeacher(): Promise<ClassStudentMetri
     const diffOriginalCount = diffLogs.filter((d) => d.variant === 'original').length;
     const diffTotal = diffCet4Count + diffCet6Count + diffOriginalCount;
     const originalRatio = diffTotal > 0 ? Math.round((diffOriginalCount / diffTotal) * 100) : null;
+    const reflections = Array.isArray(recordsJson.reflections) ? recordsJson.reflections : [];
     const topVocabWords = vocabJson
       .filter((v) => v && typeof v.word === 'string' && v.word.trim())
       .slice(0, 40)
@@ -474,6 +479,9 @@ export async function fetchClassAnalyticsForTeacher(): Promise<ClassStudentMetri
       diffCet6Count,
       diffOriginalCount,
       originalRatio,
+      reflectionsCount: reflections.length,
+      reflections,
+      rawRecords: recordsJson,
       topVocabWords,
       updatedAt: r?.updated_at ? new Date(String(r.updated_at)).toLocaleString('zh-CN') : '尚未活跃',
     };
