@@ -340,6 +340,45 @@ export async function fetchPublishedCloudArticles(): Promise<DiscoveryArticle[]>
   return [];
 }
 
+const HIDDEN_BUILTINS_KEY = 'zhidu_hidden_builtins_v1';
+
+export function getLocalHiddenBuiltinIds(): string[] {
+  try {
+    const raw = localStorage.getItem(HIDDEN_BUILTINS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalHiddenBuiltinIds(ids: string[]): void {
+  try {
+    localStorage.setItem(HIDDEN_BUILTINS_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export async function fetchHiddenBuiltinIds(): Promise<string[]> {
+  try {
+    const res = await fetch('/api/articles');
+    if (res.ok) {
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const json = await res.json();
+        if (Array.isArray(json.hiddenBuiltinIds)) {
+          saveLocalHiddenBuiltinIds(json.hiddenBuiltinIds);
+          return json.hiddenBuiltinIds;
+        }
+      }
+    }
+  } catch {
+    // Fallback to local
+  }
+  return getLocalHiddenBuiltinIds();
+}
+
 export async function fetchTeacherClasses(): Promise<TeacherClassRow[]> {
   if (!supabase) return [];
   const { data, error } = await supabase

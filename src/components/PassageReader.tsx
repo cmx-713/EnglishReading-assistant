@@ -1442,18 +1442,43 @@ export const PassageReader: React.FC<Props> = ({
 
             {passage.sourceUrl && (
               <div className="mt-7 rounded-xl bg-[#F4F3F1]/85 px-4 py-3 text-[12.5px] text-[#58413E]">
-                已精选截取前 <span className="font-mono-num font-medium text-[#1A1C1A]">{activeWordCount}</span>{' '}
-                词作为标准精读篇幅，可在{' '}
-                <a
-                  href={passage.sourceUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 font-semibold text-[#0F766E] hover:underline"
-                >
-                  原页面
-                  <ExternalLink className="h-3 w-3" />
-                </a>{' '}
-                阅读完整全文。
+                {activeWordCount >= 1050 ? (
+                  <>
+                    已精选截取前{' '}
+                    <span className="font-mono-num font-medium text-[#1A1C1A]">
+                      {activeWordCount}
+                    </span>{' '}
+                    词作为标准精读篇幅，剩余内容可在{' '}
+                    <a
+                      href={passage.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-0.5 font-semibold text-[#0F766E] hover:underline"
+                    >
+                      原页面
+                      <ExternalLink className="h-3 w-3" />
+                    </a>{' '}
+                    阅读完整全文。
+                  </>
+                ) : (
+                  <>
+                    本文已完整呈现（共{' '}
+                    <span className="font-mono-num font-medium text-[#1A1C1A]">
+                      {activeWordCount}
+                    </span>{' '}
+                    词），可在{' '}
+                    <a
+                      href={passage.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-0.5 font-semibold text-[#0F766E] hover:underline"
+                    >
+                      原页面
+                      <ExternalLink className="h-3 w-3" />
+                    </a>{' '}
+                    查看原文出处。
+                  </>
+                )}
               </div>
             )}
 

@@ -516,8 +516,18 @@ async function handlePublicArticles(request: Request, env: Env): Promise<Respons
   if (request.method !== 'GET') {
     return jsonResponse({ error: 'Method Not Allowed' }, 405);
   }
-  const rows = await listArticlesFromSupabase(env, true);
-  return jsonResponse({ articles: rows, configured: isSupabaseConfigured(env) });
+  const [rows, hiddenCfg] = await Promise.all([
+    listArticlesFromSupabase(env, true),
+    getSharedAiCache(env, 'config:hidden_builtins'),
+  ]);
+  const hiddenBuiltinIds = Array.isArray((hiddenCfg as { ids?: string[] } | null)?.ids)
+    ? (hiddenCfg as { ids: string[] }).ids
+    : [];
+  return jsonResponse({
+    articles: rows,
+    hiddenBuiltinIds,
+    configured: isSupabaseConfigured(env),
+  });
 }
 
 async function handleAdminRoutes(request: Request, env: Env, pathname: string): Promise<Response> {
@@ -663,6 +673,24 @@ async function handleAdminRoutes(request: Request, env: Env, pathname: string): 
       newlyAnalyzed,
       failed,
     });
+  }
+
+  if (pathname === '/api/admin/builtins/hidden' && request.method === 'POST') {
+    let payload: { ids?: string[] };
+    try {
+      payload = await request.json();
+    } catch {
+      return jsonResponse({ error: 'JSON 格式无效' }, 400);
+    }
+    const ids = Array.isArray(payload.ids)
+      ? payload.ids.map((s) => safeStr(s, 80)).filter(Boolean).slice(0, 50)
+      : [];
+    await setSharedAiCache(env, {
+      cacheKey: 'config:hidden_builtins',
+      action: 'config',
+      payload: { ids },
+    });
+    return jsonResponse({ ok: true, hiddenBuiltinIds: ids });
   }
 
   return jsonResponse({ error: 'Not Found' }, 404);

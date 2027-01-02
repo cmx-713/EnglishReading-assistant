@@ -54,24 +54,25 @@ function slugId(prefix: string, title: string): string {
   return `${prefix}-${clean || Date.now()}`;
 }
 
-function trimToTeachingLength(rawText: string, maxParagraphs = 10): string {
+function trimToTeachingLength(rawText: string, maxWords = 1200): string {
   const paras = rawText
     .split(/\n\s*\n+/)
     .map((p) => p.replace(/\s+/g, ' ').trim())
-    .filter((p) => p.length >= 45);
-  if (paras.length === 0) return rawText.slice(0, 5200);
+    .filter((p) => p.length >= 35);
+  if (paras.length === 0) return rawText.slice(0, 8000);
 
   const totalWords = paras.reduce((sum, p) => sum + p.split(/\s+/).length, 0);
-  // Keep at least ~2/3 of the original article (up to ~950 words / maxParagraphs) for authentic depth
-  const targetWords = Math.min(980, Math.max(580, Math.round(totalWords * 0.72)));
-  const minParas = Math.min(paras.length, Math.max(4, Math.ceil(paras.length * 0.67)));
+  // Articles <= 1200 words: keep the ENTIRE article intact
+  if (totalWords <= maxWords) {
+    return paras.join('\n\n');
+  }
 
+  // Articles > 1200 words: cleanly truncate at paragraph boundary near ~1200 words
   const picked: string[] = [];
   let words = 0;
   for (const p of paras) {
     const w = p.split(/\s+/).length;
-    if (picked.length >= maxParagraphs) break;
-    if (words + w > targetWords && picked.length >= minParas) break;
+    if (words + w > maxWords && picked.length >= 3) break;
     picked.push(p);
     words += w;
   }
@@ -169,20 +170,19 @@ async function fetchGuardianArticles(apiKey?: string): Promise<RawFetchedArticle
         const wc = Number(item.fields.wordcount || 0);
         if (wc > 0 && wc < 380) continue;
 
-        // Guardian bodyText is single-block plain text; group sentences into 6-9 readable paragraphs (~2/3 of article)
+        // Guardian bodyText is single-block plain text; group all sentences into readable paragraphs (keep full if <= 1200 words)
         const sents = item.fields.bodyText
           .replace(/\s+/g, ' ')
           .trim()
           .split(/(?<=[.!?])\s+(?=[A-Z"“'])/)
           .filter((s) => s.length > 20);
-        if (sents.length < 6) continue;
-        const keepSentCount = Math.min(sents.length, Math.max(20, Math.ceil(sents.length * 0.72)), 40);
+        if (sents.length < 5) continue;
         const grouped: string[] = [];
-        for (let i = 0; i < keepSentCount; i += 4) {
+        for (let i = 0; i < sents.length; i += 4) {
           grouped.push(sents.slice(i, i + 4).join(' '));
         }
-        const rawText = trimToTeachingLength(grouped.join('\n\n'), 10);
-        if (rawText.split(/\s+/).length < 320) continue;
+        const rawText = trimToTeachingLength(grouped.join('\n\n'), 1200);
+        if (rawText.split(/\s+/).length < 220) continue;
 
         picked.push({
           id: slugId('gdn', item.webTitle),
@@ -225,8 +225,8 @@ async function fetchConversationArticles(): Promise<RawFetchedArticle[]> {
         .filter((p) => p.length > 60 && !/read more|disclosure statement/i.test(p));
       if (paras.length < 3) continue;
 
-      const rawText = trimToTeachingLength(paras.join('\n\n'), 10);
-      if (rawText.split(/\s+/).length < 320) continue;
+      const rawText = trimToTeachingLength(paras.join('\n\n'), 1200);
+      if (rawText.split(/\s+/).length < 220) continue;
 
       results.push({
         id: slugId('conv', title),
@@ -282,14 +282,14 @@ async function fetchScienceDailyArticles(): Promise<RawFetchedArticle[]> {
                 !/sciencedaily|story source:|journal reference:|materials provided by|cookie/i.test(p)
             );
           if (paras.length >= 2) {
-            fullText = trimToTeachingLength(paras.join('\n\n'), 10);
+            fullText = trimToTeachingLength(paras.join('\n\n'), 1200);
           }
         }
       } catch {
         // Keep RSS description fallback
       }
 
-      if (fullText.split(/\s+/).length < 320) continue;
+      if (fullText.split(/\s+/).length < 220) continue;
       results.push({
         id: slugId('sci', title),
         title,
@@ -337,8 +337,8 @@ async function fetchChinaDailyArticles(): Promise<RawFetchedArticle[]> {
           .filter((p) => p.length > 50);
         if (!title || paras.length < 3) continue;
 
-        const rawText = trimToTeachingLength(paras.join('\n\n'), 10);
-        if (rawText.split(/\s+/).length < 320) continue;
+        const rawText = trimToTeachingLength(paras.join('\n\n'), 1200);
+        if (rawText.split(/\s+/).length < 220) continue;
 
         results.push({
           id: slugId('cd', title),
@@ -501,15 +501,15 @@ async function fetchSixthToneArticles(): Promise<RawFetchedArticle[]> {
                 !/copyright|all rights reserved|editor:|contributions:|sixth tone/i.test(p)
             );
           if (paras.length >= 3) {
-            fullText = paras.slice(0, 12).join('\n\n');
+            fullText = paras.join('\n\n');
           }
         }
       } catch {
         // Fallback to description
       }
 
-      const rawText = trimToTeachingLength(fullText, 10);
-      if (rawText.split(/\s+/).length < 320) continue;
+      const rawText = trimToTeachingLength(fullText, 1200);
+      if (rawText.split(/\s+/).length < 220) continue;
 
       results.push({
         id: slugId('st', title),

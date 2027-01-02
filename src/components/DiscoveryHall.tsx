@@ -51,7 +51,7 @@ export const DiscoveryHall: React.FC<Props> = ({
   onJumpToImport,
   onJumpToSingleSentence,
 }) => {
-  const catalogArticles = articles && articles.length > 0 ? articles : DISCOVERY_ARTICLES;
+  const catalogArticles = articles ?? DISCOVERY_ARTICLES;
   const [selectedDomain, setSelectedDomain] = useState<'ALL' | ThemeDomainId>('ALL');
   const [selectedLevel, setSelectedLevel] = useState<'ALL' | CefrLevel>('ALL');
   const [playingId, setPlayingId] = useState<string | null>(null);

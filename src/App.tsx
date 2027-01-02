@@ -53,11 +53,14 @@ import { AuthModal } from './components/AuthModal';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { diagnoseLearner } from './utils/recommender';
 import {
+  fetchHiddenBuiltinIds,
   fetchPublishedCloudArticles,
   getCurrentUserProfile,
+  getLocalHiddenBuiltinIds,
   initSupabaseRuntime,
   loadCloudLearningState,
   saveCloudLearningState,
+  saveLocalHiddenBuiltinIds,
   signOutUser,
   UserSessionProfile,
 } from './services/supabase';
@@ -153,6 +156,9 @@ export function App() {
   const [tutorOpen, setTutorOpen] = useState(false);
   const [userSession, setUserSession] = useState<UserSessionProfile | null>(null);
   const [cloudArticles, setCloudArticles] = useState<DiscoveryArticle[]>([]);
+  const [hiddenBuiltinIds, setHiddenBuiltinIds] = useState<string[]>(() =>
+    getLocalHiddenBuiltinIds()
+  );
   const [serverProxy, setServerProxy] = useState<ServerProxyStatus>({
     configured: false,
     model: null,
@@ -167,8 +173,16 @@ export function App() {
 
   const refreshCloudArticles = () => {
     fetchPublishedCloudArticles().then((list) => {
-      if (list.length > 0) setCloudArticles(list);
+      setCloudArticles(list);
     });
+    fetchHiddenBuiltinIds().then((ids) => {
+      setHiddenBuiltinIds(ids);
+    });
+  };
+
+  const handleUpdateHiddenBuiltins = (nextIds: string[]) => {
+    setHiddenBuiltinIds(nextIds);
+    saveLocalHiddenBuiltinIds(nextIds);
   };
 
   useEffect(() => {
@@ -461,7 +475,10 @@ export function App() {
     setAppMode('passage');
   };
 
-  const mergedCatalogArticles = [...cloudArticles, ...DISCOVERY_ARTICLES];
+  const visibleBuiltInArticles = DISCOVERY_ARTICLES.filter(
+    (a) => !hiddenBuiltinIds.includes(a.id)
+  );
+  const mergedCatalogArticles = [...cloudArticles, ...visibleBuiltInArticles];
 
   const navItems: {
     id: AppMode;
@@ -686,7 +703,12 @@ export function App() {
               onJumpToSingleSentence={() => setAppMode('sentence')}
             />
           ) : appMode === 'teacher' && userSession?.role === 'teacher' ? (
-            <TeacherDashboard user={userSession} onArticlesUpdated={refreshCloudArticles} />
+            <TeacherDashboard
+              user={userSession}
+              onArticlesUpdated={refreshCloudArticles}
+              hiddenBuiltinIds={hiddenBuiltinIds}
+              onUpdateHiddenBuiltins={handleUpdateHiddenBuiltins}
+            />
           ) : appMode === 'sentence' ? (
             <>
               {/* Input Section (Matching clause_1) */}

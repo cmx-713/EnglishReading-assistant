@@ -21,7 +21,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { BookTag, CefrLevel, ThemeDomainId } from '../types';
-import { BOOK_TAGS, THEME_DOMAINS } from '../data/discoveryCatalog';
+import { BOOK_TAGS, DISCOVERY_ARTICLES, THEME_DOMAINS } from '../data/discoveryCatalog';
 import { extractTopComplexTextsFromRaw } from '../utils/complexPreanalyzer';
 import {
   ClassStudentMetric,
@@ -39,9 +39,16 @@ import {
 interface Props {
   user: UserSessionProfile;
   onArticlesUpdated: () => void;
+  hiddenBuiltinIds: string[];
+  onUpdateHiddenBuiltins: (nextIds: string[]) => void;
 }
 
-export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) => {
+export const TeacherDashboard: React.FC<Props> = ({
+  user,
+  onArticlesUpdated,
+  hiddenBuiltinIds,
+  onUpdateHiddenBuiltins,
+}) => {
   const [tab, setTab] = useState<'review' | 'manual' | 'students' | 'analytics'>('review');
   const [articles, setArticles] = useState<CloudArticleRow[]>([]);
   const [loadingArticles, setLoadingArticles] = useState(false);
@@ -256,6 +263,28 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
       setStatusMsg(err instanceof Error ? err.message : '删除文章失败');
     }
   };
+
+  const syncHiddenBuiltinsToCloud = async (nextIds: string[], tip: string) => {
+    onUpdateHiddenBuiltins(nextIds);
+    setStatusMsg(tip);
+    try {
+      await fetch('/api/admin/builtins/hidden', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.accessToken}`,
+        },
+        body: JSON.stringify({ ids: nextIds }),
+      });
+    } catch {
+      // Local state already updated
+    }
+  };
+
+  const visibleBuiltinArticles = useMemo(
+    () => DISCOVERY_ARTICLES.filter((a) => !hiddenBuiltinIds.includes(a.id)),
+    [hiddenBuiltinIds]
+  );
 
   const handleStartEditArticle = (art: CloudArticleRow) => {
     setEditingArticleId(art.id);
@@ -823,18 +852,67 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                     )}
                   </div>
                 ))}
+                {visibleBuiltinArticles.map((art) => (
+                  <div
+                    key={art.id}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-[#EFEEEB] px-1.5 py-0.5 text-[10.5px] font-medium text-[#58413E]">
+                          内置示范
+                        </span>
+                        <span className="font-english font-semibold text-[#1A1C1A]">
+                          {art.title}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#8B716D]">
+                        {art.titleZh} · {art.wordCount} 词
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          syncHiddenBuiltinsToCloud(
+                            Array.from(new Set([...hiddenBuiltinIds, art.id])),
+                            `✓ 已将内置文章《${art.title}》移出导览大厅`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E3E2E0] px-2.5 py-1 text-[11px] text-[#8B716D] hover:border-[#872016]/40 hover:text-[#872016]"
+                        title="从导览大厅移除此内置文章"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        删除
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </section>
 
-          {/* Published Articles */}
+          {/* All Articles Currently Shown in Discovery Hall (Cloud + Built-in) */}
           <section className="rounded-xl border border-[#E3E2E0] bg-white p-5">
-            <h2 className="mb-3 text-sm font-semibold text-[#1A1C1A]">
-              已上架至导览大厅（{publishedArticles.length} 篇）
-            </h2>
-            {publishedArticles.length === 0 ? (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[#1A1C1A]">
+                当前导览大厅全部文章（共 {publishedArticles.length + visibleBuiltinArticles.length} 篇：云端 {publishedArticles.length} + 内置 {visibleBuiltinArticles.length}）
+              </h2>
+              {hiddenBuiltinIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    syncHiddenBuiltinsToCloud([], '✓ 已恢复全部内置示范文至导览大厅')
+                  }
+                  className="rounded-md border border-[#E3E2E0] bg-[#FAF9F6] px-2.5 py-1 text-[11px] font-medium text-[#436654] hover:bg-[#EFEEEB]"
+                >
+                  恢复已移除的内置文 ({hiddenBuiltinIds.length})
+                </button>
+              )}
+            </div>
+            {publishedArticles.length === 0 && visibleBuiltinArticles.length === 0 ? (
               <div className="py-6 text-center text-xs text-[#8B716D]">
-                暂无云端已上架文章（当前导览大厅正使用内置 8 篇示范文兜底）。
+                当前导览大厅暂无文章。
               </div>
             ) : (
               <div className="divide-y divide-[#E3E2E0]">
@@ -963,6 +1041,42 @@ export const TeacherDashboard: React.FC<Props> = ({ user, onArticlesUpdated }) =
                         </div>
                       </div>
                     )}
+                  </div>
+                ))}
+                {visibleBuiltinArticles.map((art) => (
+                  <div
+                    key={art.id}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-[#EFEEEB] px-1.5 py-0.5 text-[10.5px] font-medium text-[#58413E]">
+                          内置示范
+                        </span>
+                        <span className="font-english font-semibold text-[#1A1C1A]">
+                          {art.title}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#8B716D]">
+                        {art.titleZh} · {art.wordCount} 词
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          syncHiddenBuiltinsToCloud(
+                            Array.from(new Set([...hiddenBuiltinIds, art.id])),
+                            `✓ 已将内置文章《${art.title}》移出导览大厅`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E3E2E0] px-2.5 py-1 text-[11px] text-[#8B716D] hover:border-[#872016]/40 hover:text-[#872016]"
+                        title="从导览大厅移除此内置文章"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        删除
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
