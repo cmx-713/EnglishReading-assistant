@@ -606,9 +606,16 @@ export const PassageReader: React.FC<Props> = ({
     setReflectionError(null);
   };
 
-  const reflectionPromptZh =
-    passage.hookZh ||
-    '读完这篇文章，你最认同或最受启发的一个观点是什么？请用 1–2 句简单英文说说理由。';
+  const reflectionPromptZh = useMemo(() => {
+    const raw = (passage.hookZh || '').trim();
+    if (!raw) {
+      return '读完这篇文章，你最认同或最受启发的一个观点是什么？请用 1–2 句简单英文说说理由。';
+    }
+    if (/[?？]/.test(raw)) {
+      return raw;
+    }
+    return `围绕本文主题「${raw.replace(/[。！!]+$/, '')}」，你最认同或最担忧其中的哪一点？请说说你的看法。`;
+  }, [passage.hookZh]);
 
   const handleSubmitReflection = async () => {
     const clean = reflectionText.trim();
@@ -1372,7 +1379,7 @@ export const PassageReader: React.FC<Props> = ({
                         带着问题读
                       </span>
                       <p className="text-[13.5px] leading-relaxed text-[#1A1C1A]">
-                        {passage.hookZh}
+                        {reflectionPromptZh}
                       </p>
                     </div>
                   )}
@@ -1599,7 +1606,6 @@ export const PassageReader: React.FC<Props> = ({
                       : 'border-[#436654]/30 bg-white text-[#436654] hover:bg-[#E6F4F1]/50'
                   }`}
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
                   {reflectionFeedback ? '✓ 已完成微思辨' : '读后微思辨'}
                 </button>
                 <button
@@ -1796,10 +1802,9 @@ export const PassageReader: React.FC<Props> = ({
                             助教轻点评中...
                           </>
                         ) : (
-                          <>
-                            <Sparkles className="h-3.5 w-3.5" />
+                          <span>
                             {reflectionFeedback ? '重新提交点评' : '提交微思辨，获取轻点评'}
-                          </>
+                          </span>
                         )}
                       </button>
                     </div>

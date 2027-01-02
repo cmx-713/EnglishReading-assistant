@@ -356,7 +356,13 @@ export const TeacherDashboard: React.FC<Props> = ({
 
   const handlePreanalyzeArticle = async (art: CloudArticleRow, silent = false) => {
     const sentences = extractTopComplexTextsFromRaw(art.raw_text || '', 5);
-    if (sentences.length === 0) return;
+    const paras = Array.isArray(art.paragraphs_json) ? art.paragraphs_json : [];
+    const numberedText = paras
+      .flatMap((p) => p.sentences || [])
+      .map((s) => `[${s.id}] ${s.text}`)
+      .join('\n')
+      .slice(0, 6000);
+    if (sentences.length === 0 && !numberedText) return;
     setPreanalyzingId(art.id);
     if (!silent) setStatusMsg(null);
     try {
@@ -366,27 +372,31 @@ export const TeacherDashboard: React.FC<Props> = ({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${user.accessToken}`,
         },
-        body: JSON.stringify({ articleId: art.id, sentences }),
+        body: JSON.stringify({ articleId: art.id, sentences, numberedText }),
       });
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
         if (!silent) {
           setStatusMsg(
-            '预拆提示：本地 Vite 开发服务器不包含服务端预拆接口；部署到 Cloudflare Workers 后即可自动预拆 5 句典型长难句并写入公共缓存。'
+            '预热提示：本地 Vite 开发服务器不包含服务端预热接口；部署到 Cloudflare Workers 后即可自动预拆 5 句长难句并预热全班统一的标准化自测题。'
           );
         }
         return;
       }
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || '预拆失败');
+      if (!res.ok) throw new Error(data?.error || '预热失败');
       if (!silent) {
+        const quizNote =
+          data.quizWarmed && data.clozeWarmed
+            ? '，并已预热全班统一的阅读理解与语境词测题'
+            : '';
         setStatusMsg(
-          `✓ 已完成《${art.title}》5 句典型长难句预拆：新拆 ${data.newlyAnalyzed} 句，命中已有缓存 ${data.cachedHit} 句，全班学生点击即可 0ms 秒开。`
+          `✓ 已完成《${art.title}》预热：长难句新拆 ${data.newlyAnalyzed} 句、命中缓存 ${data.cachedHit} 句${quizNote}，全班学生打开即可 0ms 秒开。`
         );
       }
     } catch (err) {
       if (!silent) {
-        setStatusMsg(err instanceof Error ? err.message : '预拆长难句失败');
+        setStatusMsg(err instanceof Error ? err.message : '预热缓存失败');
       }
     } finally {
       setPreanalyzingId(null);

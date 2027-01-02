@@ -414,7 +414,7 @@ async function classifyAndEnrichArticle(
   "relevanceScore": 8,
   "safetyNote": "简短合规与价值评估说明（15字内）",
   "titleZh": "准确自然的中文标题",
-  "hookZh": "一句吸引大学生的中文导读悬念（35字内）",
+  "hookZh": "必须是一句以中文问号（？）结尾、能引发大学生结合文章思考与表态的简短导读问题（35字内，严禁写成陈述句）",
   "summaryZh": "2句以内中文主旨",
   "themeDomain": "growth|humanities|mission|digital|economy|sustainability",
   "bookTag": "大英 1|大英 2|大英 3|大英 4|时文拓展",

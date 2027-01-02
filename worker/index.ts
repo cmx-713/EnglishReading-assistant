@@ -623,7 +623,7 @@ async function handleAdminRoutes(request: Request, env: Env, pathname: string): 
   }
 
   if (pathname === '/api/admin/articles/preanalyze' && request.method === 'POST') {
-    let payload: { articleId?: string; sentences?: string[] };
+    let payload: { articleId?: string; sentences?: string[]; numberedText?: string };
     try {
       payload = await request.json();
     } catch {
@@ -634,11 +634,12 @@ async function handleAdminRoutes(request: Request, env: Env, pathname: string): 
       .map((s) => safeStr(s, 1500))
       .filter((s) => s.length >= 15)
       .slice(0, 5);
-    if (sentences.length === 0) {
-      return jsonResponse({ error: '缺少待预拆的典型长难句列表' }, 400);
+    const numberedText = safeStr(payload.numberedText, 6000);
+    if (sentences.length === 0 && !numberedText) {
+      return jsonResponse({ error: '缺少待预拆的典型长难句或篇章文本' }, 400);
     }
     if (!env.LLM_BASE_URL || !env.LLM_API_KEY || !env.LLM_MODEL) {
-      return jsonResponse({ error: '服务端未配置大模型环境变量，无法预拆长难句' }, 503);
+      return jsonResponse({ error: '服务端未配置大模型环境变量，无法预热缓存' }, 503);
     }
 
     const endpoint = `${env.LLM_BASE_URL.replace(/\/+$/, '')}/chat/completions`;
@@ -688,11 +689,79 @@ async function handleAdminRoutes(request: Request, env: Env, pathname: string): 
       }
     }
 
+    // Also pre-warm standardized Reading Quiz & Cloze cache so all students get identical questions at 0ms
+    let quizWarmed = false;
+    let clozeWarmed = false;
+    if (numberedText) {
+      const warmTasks: Array<{
+        action: 'passage_quiz' | 'passage_cloze';
+        sig: string;
+        prompt: string;
+        temp: number;
+      }> = [
+        {
+          action: 'passage_quiz',
+          sig: `quiz:${numberedText.slice(0, 600)}`,
+          prompt: SERVER_PROMPTS.passage_quiz,
+          temp: 0.3,
+        },
+        {
+          action: 'passage_cloze',
+          sig: `cloze_v2:${numberedText.slice(0, 600)}`,
+          prompt: SERVER_PROMPTS.passage_cloze,
+          temp: 0.35,
+        },
+      ];
+
+      for (const task of warmTasks) {
+        const cacheKey = `${task.action}:${await sha256Hex(task.sig)}`;
+        const existing = await getSharedAiCache(env, cacheKey);
+        if (existing) {
+          if (task.action === 'passage_quiz') quizWarmed = true;
+          else clozeWarmed = true;
+          continue;
+        }
+        try {
+          const upstreamRes = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${env.LLM_API_KEY.trim()}`,
+            },
+            body: JSON.stringify({
+              model: env.LLM_MODEL,
+              messages: [
+                { role: 'system', content: task.prompt },
+                { role: 'user', content: numberedText },
+              ],
+              response_format: { type: 'json_object' },
+              temperature: task.temp,
+            }),
+          });
+          if (upstreamRes.ok) {
+            const parsed = await upstreamRes.json();
+            await setSharedAiCache(env, {
+              cacheKey,
+              action: task.action,
+              articleId: payload.articleId,
+              payload: parsed,
+            });
+            if (task.action === 'passage_quiz') quizWarmed = true;
+            else clozeWarmed = true;
+          }
+        } catch {
+          // Non-fatal
+        }
+      }
+    }
+
     return jsonResponse({
       total: sentences.length,
       cachedHit,
       newlyAnalyzed,
       failed,
+      quizWarmed,
+      clozeWarmed,
     });
   }
 
