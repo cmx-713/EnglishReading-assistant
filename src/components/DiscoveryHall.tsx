@@ -12,7 +12,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  CefrLevel,
   DifficultyVariant,
   DiscoveryArticle,
   LearnerProfile,
@@ -34,12 +33,6 @@ interface Props {
   onOpenArticle: (article: DiscoveryArticle, initialVariant?: DifficultyVariant) => void;
   onJumpToImport: () => void;
   onJumpToSingleSentence: () => void;
-}
-
-function formatLevelLabel(level: CefrLevel): string {
-  if (level === 'B1' || level === 'A2' || level === 'A1') return '四级';
-  if (level === 'B2') return '六级';
-  return '原版';
 }
 
 export const DiscoveryHall: React.FC<Props> = ({
@@ -332,9 +325,6 @@ export const DiscoveryHall: React.FC<Props> = ({
                           {domain.shortLabel}
                         </span>
                       )}
-                      <span className="rounded-md border border-[#E3E2E0] bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-[#58413E]">
-                        {formatLevelLabel(article.cefrLevel)}
-                      </span>
                     </div>
                     {article.isPinned && (
                       <span className="rounded-md bg-[#FCDBD6]/60 px-2 py-0.5 text-[10.5px] font-semibold text-[#872016]">
@@ -505,9 +495,6 @@ export const DiscoveryHall: React.FC<Props> = ({
                         {domain.shortLabel}
                       </span>
                     )}
-                    <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
-                      {formatLevelLabel(hero.cefrLevel)}
-                    </span>
                   </div>
 
                   <h2 className="text-[22px] font-bold leading-snug text-white sm:text-[26px]">
@@ -610,9 +597,6 @@ export const DiscoveryHall: React.FC<Props> = ({
                             {domain.shortLabel}
                           </span>
                         )}
-                        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-sm">
-                          {formatLevelLabel(article.cefrLevel)}
-                        </span>
                       </div>
 
                       <h3 className="line-clamp-2 text-[17.5px] font-bold leading-snug text-white">

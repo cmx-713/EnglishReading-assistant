@@ -71,6 +71,7 @@ const STORAGE_CONFIG_KEY = 'clausemind_model_config_v1';
 const STORAGE_VOCAB_KEY = 'clausemind_vocab_book_v1';
 const STORAGE_RECORDS_KEY = 'clausemind_learning_records_v1';
 const STORAGE_PROFILE_KEY = 'clausemind_learner_profile_v1';
+const STORAGE_LAST_ARTICLE_KEY = 'zhidu_last_article_id_v1';
 
 const DEFAULT_LEARNER_PROFILE: LearnerProfile = {
   bookTag: '大英 3',
@@ -144,8 +145,21 @@ export function App() {
   const [paragraphSentences, setParagraphSentences] = useState<ParagraphSentence[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
-  // Passage reader state
-  const [passage, setPassage] = useState<PassageAnalysis>(DISCOVERY_ARTICLES[0].passage);
+  // Passage reader state (default to first non-hidden catalog article, never a teacher-deleted built-in)
+  const hasUserPickedPassageRef = useRef(false);
+  const isCustomImportedPassageRef = useRef(false);
+  const [passage, setPassage] = useState<PassageAnalysis>(() => {
+    const localHidden = getLocalHiddenBuiltinIds();
+    const visible = DISCOVERY_ARTICLES.filter((a) => !localHidden.includes(a.id));
+    let savedId = '';
+    try {
+      savedId = localStorage.getItem(STORAGE_LAST_ARTICLE_KEY) || '';
+    } catch {
+      // Ignore
+    }
+    const matched = visible.find((a) => a.id === savedId);
+    return (matched || visible[0] || DISCOVERY_ARTICLES[0]).passage;
+  });
   const [initialDifficultyVariant, setInitialDifficultyVariant] =
     useState<DifficultyVariant>('original');
 
@@ -556,6 +570,13 @@ export function App() {
     article: DiscoveryArticle,
     initialVariant: DifficultyVariant = 'original'
   ) => {
+    hasUserPickedPassageRef.current = true;
+    isCustomImportedPassageRef.current = false;
+    try {
+      localStorage.setItem(STORAGE_LAST_ARTICLE_KEY, article.id);
+    } catch {
+      // Ignore
+    }
     setPassage(article.passage);
     setInitialDifficultyVariant(initialVariant);
     setTutorContext(null);
@@ -567,7 +588,32 @@ export function App() {
   const visibleBuiltInArticles = DISCOVERY_ARTICLES.filter(
     (a) => !hiddenBuiltinIds.includes(a.id)
   );
-  const mergedCatalogArticles = [...cloudArticles, ...visibleBuiltInArticles];
+  const mergedCatalogArticles = [...cloudArticles, ...visibleBuiltInArticles].sort(
+    (a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned))
+  );
+
+  // Keep default passage in sync with live catalog (never stay stuck on a hidden/deleted built-in article)
+  useEffect(() => {
+    if (mergedCatalogArticles.length === 0 || isCustomImportedPassageRef.current) return;
+    const currentStillExists = mergedCatalogArticles.some(
+      (a) =>
+        (passage.id && a.id === passage.id) ||
+        a.title.trim().toLowerCase() === passage.title.trim().toLowerCase()
+    );
+    if (!hasUserPickedPassageRef.current || !currentStillExists) {
+      let savedId = '';
+      try {
+        savedId = localStorage.getItem(STORAGE_LAST_ARTICLE_KEY) || '';
+      } catch {
+        // Ignore
+      }
+      const preferred =
+        mergedCatalogArticles.find((a) => a.id === savedId) || mergedCatalogArticles[0];
+      if (preferred && preferred.passage.title !== passage.title) {
+        setPassage(preferred.passage);
+      }
+    }
+  }, [cloudArticles, hiddenBuiltinIds]);
 
   const navItems: {
     id: AppMode;
@@ -939,6 +985,8 @@ export function App() {
               passage={passage}
               initialDifficultyVariant={initialDifficultyVariant}
               onChangePassage={(nextP) => {
+                hasUserPickedPassageRef.current = true;
+                isCustomImportedPassageRef.current = true;
                 setInitialDifficultyVariant('original');
                 setPassage(nextP);
                 setTutorContext(null);
